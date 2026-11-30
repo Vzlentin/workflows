@@ -1,6 +1,5 @@
 - Toolchain: Vite+ (the `vp` command). The config of every tool is in the root `vite.config.ts`.
 - Check: `npm run check` (format, lint and type check, build, `tsc -p tsconfig.json`, `tsc -p workflows/jsconfig.json`, `vp test`). The judge session runs the checks listed here.
-- `vp check --fix` formats files and autofixes lint spacing rules (including anti-slop/require-readable-spacing).
 - `docs/spec.md` is the behaviour spec. Update it in the same change as the behaviour. `README.md` has only the install, a short usage and development.
 - Two npm packages, with one version: `@vzlentin/workflows` (root) and `@vzlentin/pi-workflows` (`pi/`). Pi supplies `pi-ai`, `pi-coding-agent`, `pi-tui` and `typebox`: they are `peerDependencies` at `"*"` in `pi/package.json`.
 - `pi/index.ts` loads `dist/` files by path. At runtime it imports only `dist/tool.js` of the package, plus type-only imports of `src/tool.ts`.
