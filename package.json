@@ -23,7 +23,7 @@
 	},
 	"scripts": {
 		"build": "vp pack",
-		"prepare": "npm run build",
+		"prepare": "npm run build && vp config --no-agent",
 		"prepack": "npm run build",
 		"check": "vp check --deny-warnings && npm run build && tsc -p tsconfig.json && tsc -p workflows/jsconfig.json && vp test",
 		"test": "vp test"
