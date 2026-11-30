@@ -68,7 +68,7 @@ async function end(
 		unposted = undefined;
 
 		try {
-			await conversation?.submit(tx, {
+			await conversation?.admit(tx, {
 				type: "input",
 				whenBusy: "followUp",
 				content: outcomeText(ended),

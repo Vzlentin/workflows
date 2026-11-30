@@ -29,14 +29,14 @@
 		"test": "vp test"
 	},
 	"dependencies": {
-		"@earendil-works/chord": "1.6.0",
-		"@earendil-works/pi-ai": "1.6.0",
-		"@earendil-works/pi-codemode": "1.6.0",
-		"@earendil-works/pi-coding-agent": "1.6.0",
-		"@earendil-works/pi-durable": "1.6.0",
-		"@earendil-works/pi-mcp": "1.6.0",
-		"@earendil-works/pi-tui": "1.6.0",
-		"@vzlentin/harness": "git+https://github.com/Vzlentin/harness.git#9910f219e103277beb8850de0131d0ae4a20d5d0",
+		"@earendil-works/chord": "1.7.0",
+		"@earendil-works/pi-ai": "1.7.0",
+		"@earendil-works/pi-codemode": "1.7.0",
+		"@earendil-works/pi-coding-agent": "1.7.0",
+		"@earendil-works/pi-durable": "1.7.0",
+		"@earendil-works/pi-mcp": "1.7.0",
+		"@earendil-works/pi-tui": "1.7.0",
+		"@vzlentin/harness": "git+https://github.com/Vzlentin/harness.git#79ed22f106af7754e1522fd3c96ce6251595eabb",
 		"typebox": "1.3.27"
 	},
 	"devDependencies": {
