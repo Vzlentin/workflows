@@ -732,7 +732,14 @@ matters. It runs these steps in order, with `git -C` in the repository of the ch
    refuses a main checkout that is bare, is not on `main`, or has changes that are not committed. It
    runs `git fetch -q origin`, and refuses when `main` differs from `origin/main`, except when `origin/main` is already
    the head of the branch and `main` is an ancestor of it, as after a step 5 that stopped between its push and its
-   merge. It refuses a branch that is not a fast-forward of `main`.
+   merge. When the branch is behind `main`, it rebases the branch onto the SHA of `main` in a detached worktree of its
+   own, `<git common dir>/workflows-land`, never in the worktree of the user. Then it moves the branch to the new head:
+   `git reset -q --keep <new head>` in the linked worktree that has the branch, else
+   `git update-ref refs/heads/<branch> <new head> <old head>`. It removes its worktree in both cases. A rebase with a
+   conflict refuses (`<branch> conflicts with main in <file>, ...`), and leaves the branch and its worktree as they
+   were. The rebase is one command, safe to repeat: it first removes a leftover `workflows-land` worktree, and does
+   nothing when the branch already contains `main`. Steps 3 to 10, the report and `head` of the result then use the
+   new head.
 3. `git push -q origin <head>:refs/heads/<branch>`.
 4. Wait for the CI of the branch, then refuse when it did not pass.
 5. `git push -q origin <head>:refs/heads/main`, then `git merge -q --ff-only <head>` in the main checkout. The push
@@ -769,9 +776,9 @@ the first line is `landed-red <subject of the head> <short>, CI passed on the br
 the CI wait or `the CI of main is unknown: <error>` when `gh` fails, and `land` reverts nothing. A failed step 9 and each failed check of step 10 add a line
 `check failed: <what>`, such as `check failed: sweep <branch>: <error>`, and do not change the status. `landed` exits 0; `landed-red` and `refused` exit 1.
 
-`land` never squashes, never merges through a pull request and never force-pushes: the commits of the branch reach
-`main` as they are. It lands one change, and starts no review and no judge. Each step is safe to repeat, so `workflows
-resume <run-id>` of a land run that stopped at any step ends in the same state.
+`land` never squashes, never merges through a pull request and never force-pushes: each commit of the branch reaches
+`main`, rebased onto it when the branch is behind. It lands one change, and starts no review and no judge. Each step is
+safe to repeat, so `workflows resume <run-id>` of a land run that stopped at any step ends in the same state.
 
 ## Sessions
 

@@ -103,6 +103,16 @@ async function land(change: string) {
 	return { code: run.code, result: JSON.parse(run.stdout[1] ?? "{}").value };
 }
 
+/** Commits `file` with `text` on `main` in the main checkout, pushes `main`, and returns the commit. */
+async function commitOnMain(file: string, text: string): Promise<string> {
+	await writeFile(join(repo, file), text);
+	git(repo, "add", file);
+	git(repo, "commit", "-q", "-m", `change ${file}`);
+	git(repo, "push", "-q", "origin", "main");
+
+	return git(repo, "rev-parse", "main");
+}
+
 /** `main` in the main checkout and on `origin`. */
 const mains = () => [git(repo, "rev-parse", "main"), git(origin, "rev-parse", "main")];
 
@@ -246,20 +256,76 @@ describe("workflows land", () => {
 		expect(git(origin, "branch", "--list", run.branch)).toBe("");
 	});
 
-	it("refuses a branch that is not a fast-forward of main", async () => {
+	it("rebases a branch that is behind main, and lands it", async () => {
 		const run = await shipped();
-		await writeFile(join(repo, "other.txt"), "other\n");
-		git(repo, "add", "other.txt");
-		git(repo, "commit", "-q", "-m", "other");
-		git(repo, "push", "-q", "origin", "main");
+		const old = await commitOnMain("other.txt", "other\n");
+
+		const landed = await land(run.id);
+		const head = git(repo, "rev-parse", "main");
+		const short = git(repo, "rev-parse", "--short", head);
+		expect(landed).toEqual({
+			code: 0,
+			result: {
+				status: "landed",
+				head: short,
+				change: { repository: await realpath(repo), branch: run.branch },
+				report: [`landed ${SUBJECT} ${short}, CI passed on the branch and on main`],
+			},
+		});
+		expect(head).not.toBe(run.head);
+		expect(git(repo, "rev-parse", "main^")).toBe(old);
+		expect(git(repo, "log", "--format=%s", `${old}..main`)).toBe(SUBJECT);
+		expect(git(repo, "show", "main:feature.txt")).toBe("feature");
+		expect(git(repo, "show", "main:other.txt")).toBe("other");
+		expect(await ghLog()).toContain(`run list --commit ${head} --branch ${run.branch} `);
+		expectLanded({ ...run, head });
+	});
+
+	it("refuses a branch that conflicts with main, and leaves the branch and its worktree as they were", async () => {
+		const run = await shipped();
+		await commitOnMain("feature.txt", "other\n");
 		const before = mains();
 
 		const refused = await land(run.id);
 		expect([refused.code, refused.result.report]).toEqual([
 			1,
-			[`refused at step 2: ${run.branch} is not a fast-forward of main`],
+			[`refused at step 2: ${run.branch} conflicts with main in feature.txt`],
 		]);
+		const worktree = worktreeAt(repo, run.id);
+		expect(git(repo, "rev-parse", run.branch)).toBe(run.head);
+		expect(git(worktree, "symbolic-ref", "HEAD")).toBe(`refs/heads/${run.branch}`);
+		expect(git(worktree, "rev-parse", "HEAD")).toBe(run.head);
+		expect(git(worktree, "status", "--porcelain")).toBe("");
+
+		for (const name of ["rebase-merge", "rebase-apply"]) {
+			expect(existsSync(git(worktree, "rev-parse", "--path-format=absolute", "--git-path", name))).toBe(false);
+		}
+
+		const listed = git(repo, "worktree", "list", "--porcelain")
+			.split("\n")
+			.filter((line) => line.startsWith("worktree "));
+
+		expect(listed).toEqual([`worktree ${await realpath(repo)}`, `worktree ${await realpath(worktree)}`]);
 		expect(mains()).toEqual(before);
+		expect(git(origin, "branch", "--list", run.branch)).toBe("");
+	});
+
+	it("rebases a branch with no worktree that is behind main, and lands it", async () => {
+		git(repo, "branch", "feature");
+		git(repo, "checkout", "-q", "feature");
+		await writeFile(join(repo, "feature.txt"), "feature\n");
+		git(repo, "add", "feature.txt");
+		git(repo, "commit", "-q", "-m", SUBJECT);
+		git(repo, "checkout", "-q", "main");
+		const old = await commitOnMain("other.txt", "other\n");
+
+		const landed = await land("feature");
+		expect([landed.code, landed.result.status]).toEqual([0, "landed"]);
+		const head = git(repo, "rev-parse", "main");
+		expect(landed.result.head).toBe(git(repo, "rev-parse", "--short", head));
+		expect(git(repo, "rev-parse", "main^")).toBe(old);
+		expect(git(origin, "rev-parse", "main")).toBe(head);
+		expect(git(repo, "branch", "--list", "feature")).toBe("");
 	});
 
 	it("lands a stopped campaign run, and refuses a change that is not there", async () => {

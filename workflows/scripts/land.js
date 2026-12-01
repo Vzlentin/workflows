@@ -2,9 +2,10 @@
 // the main checkout of the current directory, or the ID of a completed root run, whose `change` gives the repository
 // and the branch. 1. find the repository, the branch and the worktree that has it, through `gh pr view`, `pastRuns`
 // and `git worktree list`; 2. switch the main checkout to `main` when it is on the branch, and check that it is clean
-// and on `main`, that `main` equals `origin/main` after a fetch, and that the branch is a fast-forward of `main`; 3.
-// push the branch; 4. wait for its CI; 5. push the head to `main` on `origin`, then fast-forward `main` in the main
-// checkout; 6. delete the branch on `origin`; 7. for a change that a run ID gives, report the head as `commit:<sha>` for
+// and on `main`, and that `main` equals `origin/main` after a fetch, then rebase the branch onto `main` when it is
+// behind, in a detached worktree of its own, and refuse when the rebase has a conflict; 3. push the branch; 4. wait for
+// its CI; 5. push the head to `main` on `origin`, then fast-forward `main` in the main checkout; 6. delete the branch
+// on `origin`; 7. for a change that a run ID gives, report the head as `commit:<sha>` for
 // the first task of the run, so the host acts on the labels of the run; 8. wait for the CI of `main`; 9. sweep
 // the branch with `workflows sweep <branch> --yes` in the repository; 10. check the repository. A failed step from 1 to 6
 // refuses, with the step and the reason in one line, and changes nothing after it: a refusal before step 5 leaves
@@ -13,7 +14,7 @@
 // seconds (default 1800). It never squashes, never merges through a pull request and never force-pushes. Every Git
 // step is safe to repeat: a resume runs a step again when its result was not saved, and finds it done.
 export const meta = {
-	description: "Land a change (a branch, a PR number or a run ID) on main: push its branch, wait for its CI, fast-forward main, push main, and sweep the branch.",
+	description: "Land a change (a branch, a PR number or a run ID) on main: rebase its branch onto main when it is behind, push its branch, wait for its CI, fast-forward main, push main, and sweep the branch.",
 	args: {
 		change: { type: "string", positional: true, label: "change", required: true },
 		wait: { type: "number", default: 1800 },
@@ -64,8 +65,9 @@ async function changeOfArg() {
 	return { repository: change.repository, branch: change.branch, key: past.key }
 }
 
-// Step 1, second part: the change `target` with its main checkout and its head, `{ ...target, main, head, short,
-// subject }`, with `main` the first entry of `worktrees`, whose path is `repository`. Throws the reason of a refusal
+// Step 1, second part: the change `target` with its main checkout and its head, `{ ...target, main, checkout, head,
+// short, subject }`, with `main` the first entry of `worktrees`, whose path is `repository`, and `checkout` the path of
+// the linked worktree that has the branch, or empty. Throws the reason of a refusal
 // when the branch is `main` or missing, or when the worktree that has it is gone or dirty.
 async function locate(target) {
 	const { repository, branch } = target
@@ -85,10 +87,17 @@ async function locate(target) {
 	}
 
 	const head = await sh(["git", "-C", repository, "rev-parse", "--verify", `refs/heads/${branch}^{commit}`])
+	const checkout = worktree === undefined || worktree === main ? "" : worktree.path
+
+	return { ...target, main, checkout, ...(await described(repository, head)) }
+}
+
+// The commit `head` with its short form and its subject, `{ head, short, subject }`, from `repository`.
+async function described(repository, head) {
 	const short = await sh(["git", "-C", repository, "rev-parse", "--short", head])
 	const subject = await sh(["git", "-C", repository, "log", "-1", "--format=%s", head])
 
-	return { ...target, main, head, short, subject }
+	return { head, short, subject }
 }
 
 // The CI runs of the commit `head` on `ref`, from `gh run list` in `checkout`: one blocking shell command that reads
@@ -129,9 +138,9 @@ printf '%s\\n' "$runs"`,
 	return undefined
 }
 
-// Steps 2 to 6: switches the main checkout from the branch to `main`, checks `main`, pushes the branch, waits for its
-// CI, lands the head on `main` and deletes the branch on `origin`. Throws the reason of a refusal.
-async function land({ repository, branch, main, head, short }) {
+// Step 2, first part: switches the main checkout from the branch to `main` and checks `main`. Returns the SHA of `main`
+// when the branch is behind it, else undefined. Throws the reason of a refusal.
+async function checkMain({ repository, branch, main, head, short }) {
 	begin(2, "check main")
 
 	if (main.bare) throw new Error(`the main checkout ${repository} is bare`)
@@ -157,8 +166,53 @@ async function land({ repository, branch, main, head, short }) {
 		throw new Error(`main ${local.slice(0, short.length)} differs from origin/main ${remote.slice(0, short.length)}`)
 	}
 
-	if (!ahead) throw new Error(`${branch} is not a fast-forward of main`)
+	return ahead ? undefined : local
+}
 
+// Step 2, second part: rebases the branch onto `onto` in a detached worktree at `<git common dir>/workflows-land`, then
+// moves the branch to the new head, with `reset --keep` in its linked worktree, else with `update-ref` guarded by the
+// old head. Returns the new head, `{ head, short, subject }`. One command, safe to repeat: it first removes a leftover
+// worktree of a land that stopped, and gives the head of the branch when the branch already contains `onto`. Throws
+// the reason of a refusal on a conflict, and leaves the branch and its worktree as they were.
+async function rebase({ repository, branch, checkout, head }, onto) {
+	begin(2, `rebase ${branch}`)
+
+	const output = await sh([
+		"sh",
+		"-c",
+		`tmp=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)/workflows-land || exit
+if [ -e "$tmp" ]; then git -C "$1" worktree remove --force "$tmp" || rm -rf "$tmp" || exit; git -C "$1" worktree prune || exit; fi
+if git -C "$1" merge-base --is-ancestor "$3" "refs/heads/$2"; then exec git -C "$1" rev-parse "refs/heads/$2"; fi
+git -C "$1" worktree add -q --detach "$tmp" "$4" || exit
+if ! git -C "$tmp" rebase -q "$3" >&2; then
+	files=$(git -C "$tmp" diff --name-only --diff-filter=U)
+	git -C "$1" worktree remove --force "$tmp" || exit
+	[ -n "$files" ] || exit 1
+	printf 'conflict\n%s\n' "$files"
+	exit
+fi
+new=$(git -C "$tmp" rev-parse HEAD) || exit
+git -C "$1" worktree remove --force "$tmp" || exit
+if [ -n "$5" ]; then git -C "$5" reset -q --keep "$new" || exit; else git -C "$1" update-ref "refs/heads/$2" "$new" "$4" || exit; fi
+printf '%s\n' "$new"`,
+		"rebase",
+		repository,
+		branch,
+		onto,
+		head,
+		checkout,
+	])
+
+	const [first, ...files] = output.split("\n")
+
+	if (first === "conflict") throw new Error(`${branch} conflicts with main in ${files.join(", ")}`)
+
+	return described(repository, first)
+}
+
+// Steps 3 to 6: pushes the branch, waits for its CI, lands the head on `main` and deletes the branch on `origin`.
+// Throws the reason of a refusal.
+async function land({ repository, branch, head, short }) {
 	begin(3, `push ${branch}`)
 	await sh(["git", "-C", repository, "push", "-q", "origin", `${head}:refs/heads/${branch}`])
 
@@ -206,6 +260,10 @@ try {
 	const target = await changeOfArg()
 	change = { repository: target.repository, branch: target.branch }
 	found = await locate(target)
+	const onto = await checkMain(found)
+
+	if (onto !== undefined) found = { ...found, ...(await rebase(found, onto)) }
+
 	await land(found)
 } catch (error) {
 	return {
