@@ -10,8 +10,8 @@ import {
 	git,
 	inputsOf,
 	LESSON,
-	LESSON_LINE,
-	LESSONED,
+	lessoned,
+	lessonLine,
 	overlayOf,
 	repository,
 	runsOf,
@@ -399,8 +399,9 @@ return { status: "blocked", report: [] }`,
 		const whole = await workflows(argv, { cwd: repo, script: { ...script, select: ["Hello, world", "Hello world"] } });
 		expect(whole.code).toBe(0);
 		const U = JSON.parse(whole.stdout[1] ?? "{}");
-		expect(U.value.lessons).toEqual([LESSONED]);
-		expect(U.report.at(-1)).toBe(LESSON_LINE);
+		expect(whole.id).toMatch(/^\d{8}T\d{6}-[0-9a-f]{8}$/);
+		expect(U.value.lessons).toEqual([lessoned(whole.id)]);
+		expect(U.report.at(-1)).toBe(lessonLine(whole.id));
 		const harvests = goalHarvests(whole.model.calls);
 		expect(harvests).toHaveLength(1);
 
@@ -427,7 +428,9 @@ return { status: "blocked", report: [] }`,
 
 		// The JSON output of a run with its run directory replaced by `<run>`.
 		const placed = (json: string | undefined, id: string | undefined) =>
-			JSON.parse((json ?? "{}").replaceAll(join(runsOf(root), id ?? ""), "<run>"));
+			JSON.parse(
+				(json ?? "{}").replaceAll(join(runsOf(root), id ?? ""), "<run>").replaceAll(`run:${id} `, "run:<run> "),
+			);
 
 		const R = placed(resumed.stdout[1], cut.id);
 

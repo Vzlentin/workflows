@@ -19,8 +19,8 @@ import {
 	inputsOf,
 	git,
 	LESSON,
-	LESSON_LINE,
-	LESSONED,
+	lessoned,
+	lessonLine,
 	PASSING_JUDGE,
 	piSettings,
 	progressOf,
@@ -423,8 +423,8 @@ export default function ({ events }) {
 
 		expect(run.code).toBe(0);
 		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
-		expect(result.lessons).toEqual([LESSONED]);
-		expect(report).toEqual([expect.stringMatching(SHIPPED), LESSON_LINE, `branch ${BRANCH}`]);
+		expect(result.lessons).toEqual([lessoned(run.id)]);
+		expect(report).toEqual([expect.stringMatching(SHIPPED), lessonLine(run.id), `branch ${BRANCH}`]);
 		const prompt = run.model.find("harvest")?.prompt ?? "";
 		expect(prompt).toMatch(
 			/^Distil the lessons of this run\.\n[\s\S]*Answer with respond: lessons\.\n\n## item\nFix the README typo\n\n## outcome\n/,
@@ -434,6 +434,24 @@ export default function ({ events }) {
 		expect(outcome).toMatchObject({ status: "shipped", subject: COMMIT.subject, divergence: "none" });
 		expect(outcome).not.toHaveProperty("report");
 		expect(outcome).not.toHaveProperty("memory");
+	});
+
+	it("makes the evidence of each lesson name this run, whatever run the model names", async () => {
+		const copied = { ...LESSON, evidence: "run:20260101T000000-abcd1234 #3" };
+		const bare = { ...LESSON, evidence: "#3" };
+
+		const run = await workflows(["ship", "--json", "Fix the README typo"], {
+			cwd: repo,
+			script: { edits: [FIXED], lessons: [copied, bare] },
+		});
+
+		expect(run.code).toBe(0);
+		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
+		const evidence = `run:${run.id} #3`;
+		expect(result.lessons.map((lesson: { evidence: string }) => lesson.evidence)).toEqual([evidence, evidence]);
+		const line = `  lesson When a typo fix: grep the whole repository instead of one file. (${evidence})`;
+		expect(report).toEqual([expect.stringMatching(SHIPPED), line, line, `branch ${BRANCH}`]);
+		expect(run.model.find("harvest")?.prompt).not.toContain("20260101T000000-abcd1234");
 	});
 
 	it("makes no harvest turn when the run memory is empty", async () => {
@@ -466,8 +484,8 @@ export default function ({ events }) {
 		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["harvest"]);
 		expect(resumed.model.find("harvest")?.prompt).toContain(`## notes\n${NOTES.slice(0, 2).join("\n")}`);
 		const { value: result, report } = JSON.parse(resumed.stdout[1] ?? "");
-		expect(result).toMatchObject({ divergence: "none", lessons: [LESSONED] });
-		expect(report).toContain(LESSON_LINE);
+		expect(result).toMatchObject({ divergence: "none", lessons: [lessoned(run.id)] });
+		expect(report).toContain(lessonLine(run.id));
 
 		const again = await workflows(["resume", run.id ?? "", "--json"], { cwd: repo, script: { edits: [FIXED] } });
 		expect(again.stdout).toEqual(resumed.stdout);

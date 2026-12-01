@@ -13,8 +13,8 @@ Read the work item, the outcome of the run and the notes of its run memory below
   tell which change made its verdict. Give no lesson that rests only on such rows.
 - `cue`: when the lesson applies.
 - `lesson`: what to do, instead of what.
-- `evidence`: `run:<run>`, or the `#conv` ID when the notes give one, with the numbers of the notes that the lesson rests
-  on, for example `run:20260101T000000-abcd1234 #3 #7`.
+- `evidence`: only the numbers of the notes that the lesson rests on, such as `#3 #7`, after the `#conv` ID when the
+  notes give one. The script adds the run.
 
 Answer with respond: lessons.
 

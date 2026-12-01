@@ -278,10 +278,16 @@ async function memory(ref = {}) {
 
 		const { lessons } = await agent(prompt, { as: "summarizer", schema: LESSONS });
 
+		// The script writes the run part of the evidence: the model gives only the references.
 		return lessons.map(({ cue, lesson, evidence }) => ({
 			cue: oneLine(cue),
 			lesson: oneLine(lesson),
-			evidence: oneLine(evidence),
+			evidence: [
+				`run:${runId}`,
+				...oneLine(evidence)
+					.split(" ")
+					.filter((token) => token !== "" && !token.startsWith("run:")),
+			].join(" "),
 		}));
 	};
 

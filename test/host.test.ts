@@ -279,6 +279,9 @@ async function pendingOldRun(): Promise<string> {
 
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 
+// The evidence of the scripted lesson: the script writes the ID of the run that made it.
+const EVIDENCE = /^run:\d{8}T\d{6}-[0-9a-f]{8} #1$/;
+
 /**
  * The path of the entry of a copy of this workflows whose harness has pi-durable 0.0.1. The copy of `src/` is not a
  * symlink, so its imports resolve from the copy, and the other packages come from the repo's `node_modules`.
@@ -2116,8 +2119,11 @@ return "done"`;
 			await tellAgent(`Script workflow: ${JSON.stringify(call)}`, "demo");
 			const { text, isError } = await nextResult(0, "demo");
 			expect(isError).toBe(false);
-			expect(text).toContain(`"lessons":[${JSON.stringify(lesson)}]`);
-			expect(text.split("\n")).toContain("  lesson When a typo fix: grep the repository, not one file. (run:x #1)");
+			const lessons = JSON.parse(/"lessons":(\[[^\]]*\])/.exec(text)?.[1] ?? "null");
+			expect(lessons).toEqual([{ ...lesson, evidence: expect.stringMatching(EVIDENCE) }]);
+			expect(text.split("\n")).toContain(
+				`  lesson When a typo fix: grep the repository, not one file. (${lessons[0].evidence})`,
+			);
 		} finally {
 			await host.close();
 		}
@@ -2135,8 +2141,11 @@ return "done"`;
 			await tellAgent(`Script workflow: ${JSON.stringify(call)}`, "demo");
 			const { text, isError } = await nextResult(0, "demo");
 			expect(isError).toBe(false);
-			expect(text).toContain(`"lessons":[${JSON.stringify(lesson)}]`);
-			expect(text.split("\n")).toContain("  lesson When a typo fix: grep the repository, not one file. (run:x #1)");
+			const lessons = JSON.parse(/"lessons":(\[[^\]]*\])/.exec(text)?.[1] ?? "null");
+			expect(lessons).toEqual([{ ...lesson, evidence: expect.stringMatching(EVIDENCE) }]);
+			expect(text.split("\n")).toContain(
+				`  lesson When a typo fix: grep the repository, not one file. (${lessons[0].evidence})`,
+			);
 		} finally {
 			await host.close();
 		}
@@ -2156,8 +2165,11 @@ return "done"`;
 			const { text, isError } = await nextResult(0, "demo");
 			expect(isError).toBe(false);
 			expect(text).toContain(`"status":"done"`);
-			expect(text).toContain(`"lessons":[${JSON.stringify(lesson)}]`);
-			expect(text.split("\n")).toContain("  lesson When a typo fix: grep the repository, not one file. (run:x #1)");
+			const lessons = JSON.parse(/"lessons":(\[[^\]]*\])/.exec(text)?.[1] ?? "null");
+			expect(lessons).toEqual([{ ...lesson, evidence: expect.stringMatching(EVIDENCE) }]);
+			expect(text.split("\n")).toContain(
+				`  lesson When a typo fix: grep the repository, not one file. (${lessons[0].evidence})`,
+			);
 		} finally {
 			await host.close();
 		}

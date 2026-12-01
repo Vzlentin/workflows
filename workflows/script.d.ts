@@ -300,7 +300,10 @@ type MemoryRef = {
 	readonly item?: number;
 };
 
-/** A lesson of a run: when it applies, what to do instead of what, and the run and notes that it rests on. */
+/**
+ * A lesson of a run: when it applies, what to do instead of what, and the run and notes that it rests on. `evidence` is
+ * `run:<run ID> <references>`: the script writes the run part, and the references are the note numbers of the model.
+ */
 type Lesson = { cue: string; lesson: string; evidence: string };
 
 /**
@@ -314,7 +317,9 @@ declare function memory(ref?: MemoryRef): Promise<{
 	 * `result` as it is when `ref.path` was given. Else `result` with `lessons` and a report line
 	 * `  lesson <cue>: <lesson> (<evidence>)` for each one. The lessons are `[]` with no turn when there are no notes,
 	 * else 0 to 3 lessons of one `summarizer` turn on the `harvest` prompt with `item`, `result` without its `report` and
-	 * `memory` keys at any depth, the run ID and the notes, with the whitespace runs of each field made one space.
+	 * `memory` keys at any depth, the run ID and the notes, with the whitespace runs of each field made one space. The
+	 * evidence is `run:<run ID> <references>`: the script writes the run part, and keeps each token of the model that
+	 * does not start with `run:`.
 	 */
 	finish<T extends { report: string[]; memory?: Json }>(item: string, result: T): Promise<T & { lessons?: Lesson[] }>;
 	/** Adds each note, and answers each compression that `memo` asks for with a `summarizer` turn. */

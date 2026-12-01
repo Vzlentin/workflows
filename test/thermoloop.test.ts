@@ -6,8 +6,8 @@ import {
 	FIX_COMMIT,
 	git,
 	LESSON,
-	LESSON_LINE,
-	LESSONED,
+	lessoned,
+	lessonLine,
 	progressOf,
 	repository,
 	runsOf,
@@ -103,7 +103,10 @@ describe("workflows thermoloop", () => {
 
 		expect(run.code).toBe(0);
 		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
-		expect(report).toEqual([`approved ${ITEM} in 2 rounds, ${git(repo, "rev-parse", "--short", "HEAD")}`, LESSON_LINE]);
+		expect(report).toEqual([
+			`approved ${ITEM} in 2 rounds, ${git(repo, "rev-parse", "--short", "HEAD")}`,
+			lessonLine(run.id),
+		]);
 		expect(result).toMatchObject({
 			status: "approved",
 			rounds: 2,
@@ -122,7 +125,7 @@ describe("workflows thermoloop", () => {
 		expect(run.model.calls.map((call) => call.kind)).toEqual(["review", "handoff", "implement", "review", "harvest"]);
 
 		// A root thermoloop owns its memory, so it ends with the lessons of its notes.
-		expect(result.lessons).toEqual([LESSONED]);
+		expect(result.lessons).toEqual([lessoned(run.id)]);
 		const outcome = /## outcome\n(.*)\n/.exec(run.model.find("harvest")?.prompt ?? "")?.[1] ?? "";
 		expect(run.model.find("harvest")?.prompt).toContain(`## item\n${ITEM}\n`);
 		expect(JSON.parse(outcome)).toMatchObject({ status: "approved", rounds: 2 });

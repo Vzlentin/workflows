@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import {
 	git,
 	LESSON,
-	LESSON_LINE,
-	LESSONED,
+	lessoned,
+	lessonLine,
 	progressOf,
 	repository,
 	sandbox,
@@ -42,7 +42,7 @@ describe("workflows rpi", () => {
 		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
 		const worktree = worktreeAt(repo, run.id);
 		const head = git(worktree, "rev-parse", "--short", "HEAD");
-		expect(report).toEqual([`implemented ${ITEM}, ${head}`, LESSON_LINE]);
+		expect(report).toEqual([`implemented ${ITEM}, ${head}`, lessonLine(run.id)]);
 		expect(git(worktree, "branch", "--show-current")).toBe(`rpi/${run.id}`);
 		expect(result).toMatchObject({ status: "implemented", head, reply: "I fixed the typo in README.md." });
 		expect(result.change).toEqual({ repository: await realpath(repo), branch: `rpi/${run.id}` });
@@ -54,7 +54,7 @@ describe("workflows rpi", () => {
 		expect(run.model.calls.map((call) => call.kind)).toEqual(["research", "plan", "handoff", "implement", "harvest"]);
 
 		// A root rpi owns its memory, so it ends with the lessons of its notes.
-		expect(result.lessons).toEqual([LESSONED]);
+		expect(result.lessons).toEqual([lessoned(run.id)]);
 		const outcome = /## outcome\n(.*)\n/.exec(run.model.find("harvest")?.prompt ?? "")?.[1] ?? "";
 		expect(run.model.find("harvest")?.prompt).toContain(`## item\n${ITEM}\n`);
 		expect(JSON.parse(outcome)).toMatchObject({ status: "implemented", head });

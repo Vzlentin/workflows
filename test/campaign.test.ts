@@ -13,8 +13,8 @@ import {
 	git,
 	hostModel,
 	LESSON,
-	LESSON_LINE,
-	LESSONED,
+	lessoned,
+	lessonLine,
 	PASSING_JUDGE,
 	progressOf,
 	repository,
@@ -865,13 +865,13 @@ describe("workflows campaign", () => {
 		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
 		expect(run.model.count("harvest")).toBe(1);
 		expect(run.model.calls.at(-1)?.kind).toBe("harvest");
-		expect(result.lessons).toEqual([LESSONED]);
+		expect(result.lessons).toEqual([lessoned(run.id)]);
 		expect(report).toEqual([
 			expect.stringMatching(/^done Fix the README in 2 parts, judge 0\.83, [0-9a-f]+$/),
 			itemLine(COMMIT.subject),
 			itemLine(THANKS.subject),
 			FINDING,
-			LESSON_LINE,
+			lessonLine(run.id),
 			"branch docs/readme",
 		]);
 
@@ -901,12 +901,15 @@ describe("workflows campaign", () => {
 		});
 
 		expect(stopped.code).toBe(1);
-		expect(stopped.stdout.slice(1)).toEqual([`stopped Fix the README at part 1: ${worktreeOf(run.id)}`, LESSON_LINE]);
+		expect(stopped.stdout.slice(1)).toEqual([
+			`stopped Fix the README at part 1: ${worktreeOf(run.id)}`,
+			lessonLine(run.id),
+		]);
 		const json = await workflows(["resume", run.id ?? "", "--json"], { cwd: root });
 		const { value: result } = JSON.parse(json.stdout[1] ?? "");
 		expect(result).toMatchObject({
 			status: "stopped",
-			lessons: [LESSONED],
+			lessons: [lessoned(run.id)],
 			change: { repository: await realpath(repo), branch: `campaign/${run.id}` },
 		});
 		expect(result).not.toHaveProperty("rundown");

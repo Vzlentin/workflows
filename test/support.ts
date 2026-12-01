@@ -575,13 +575,15 @@ export const LESSON: Lesson = {
 	evidence: "run:x #1",
 };
 
-export const LESSONED: Lesson = {
+// The lesson of LESSON in the result of the run `runId`, whose evidence starts with the run part that the script writes.
+export const lessoned = (runId: string | undefined): Lesson => ({
 	cue: "When a typo fix",
 	lesson: "grep the whole repository instead of one file.",
-	evidence: "run:x #1",
-};
+	evidence: `run:${runId} #1`,
+});
 
-export const LESSON_LINE = "  lesson When a typo fix: grep the whole repository instead of one file. (run:x #1)";
+export const lessonLine = (runId: string | undefined): string =>
+	`  lesson When a typo fix: grep the whole repository instead of one file. (run:${runId} #1)`;
 
 export type Commit = { readonly subject: string; readonly body: string };
 
