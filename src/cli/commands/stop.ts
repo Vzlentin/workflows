@@ -2,7 +2,7 @@
 import { endedOutcome, endedStatus, type RunTask } from "../../run/past.ts";
 import { title as titleOf } from "../../run/result.ts";
 import { current } from "../../run/version.ts";
-import { abortRun } from "../host.ts";
+import { abortRun, takeBack } from "../host.ts";
 import type { Terminal } from "../main.ts";
 import { eventsOf, lastTask, oneRunId, savedBy, savedRun, UnfollowableRun } from "../saved.ts";
 
@@ -10,7 +10,8 @@ export const STOP = "workflows stop <run-id> [--json]";
 
 /**
  * Stops the run of `args` in its host. Its task ends as aborted, and a resume continues it. A pending task of another
- * version, which no host can run, ends as orphaned. The text tells what the abort gave: only an orphaned task cannot
+ * version, which no host can run, ends as orphaned. An abort of the caller's own run takes back its message as
+ * `takeBack` does. The text tells what the abort gave: only an orphaned task cannot
  * resume, and only a task of this version tells how to continue.
  */
 export async function stop(args: readonly string[], terminal: Terminal, json: boolean): Promise<number> {
@@ -27,6 +28,9 @@ export async function stop(args: readonly string[], terminal: Terminal, json: bo
 
 	if (outcome?.status !== "aborted" && outcome?.status !== "orphaned") throw new Error(`run ${run.id} is not running`);
 	const stopped = endedOutcome(run.id, outcome);
+
+	// The caller that stopped its own run gets no message of the abort.
+	if (stopped.state === "aborted" && current(latest)) await takeBack(terminal, run.host, latest.input, latest.id);
 
 	if (json) {
 		terminal.stdout(JSON.stringify(stopped));

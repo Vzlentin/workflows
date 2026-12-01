@@ -1504,16 +1504,31 @@ refuses, it prints `workflows: <line>`, exits 1 and starts no task.
 With `--background`, at any position before `--`, start and resume print `run <run-id>` once the host has the run's
 task, and exit 0 without following it. With `--json`, they also print
 `{"runId":"<run-id>","state":"running","follow":"started","workflow":"<workflow>","repository":"<repository>","posts":<posts>}`, where `<workflow>` is the name of the run's workflow,
-as `workflows show` gives it, `<repository>` is the repository of the run's worktree, else the directory of the run, and `<posts>` is `true` when the end of the task posts
-its outcome to the conversation of the command: the task has `notify`, and its driver is the driver of the command.
-Else it is `false`, also for a task that has not ended and that another conversation drives. A Ctrl+C after the host accepted the task does not change this. The other commands
-ignore `--background`. Follow such a run with `workflows wait <run-id>` or `workflows resume <run-id>`. A start with `--background` saves `notify` in the
-input of the run. A resume that starts a new task saves `notify` only with `--background`, whatever the last task
-had. A task saves `notify` only with a driver, so a task without a driver never has it. The driver of a task is the conversation of the host that the command runs in: `PI_SESSION_ID`, when
-`HARNESS_HOST` is the host of the run and `PI_SESSION_ID` is a conversation ID of the host (a number). A start
-saves it in the input of the run as `driver`. A resume that starts a new task saves the driver of the resume, or
-no driver, whatever the last task had. A resume that follows a task that has not ended does not change it. See
+as `workflows show` gives it, `<repository>` is the repository of the run's worktree, else the directory of the run, and `<posts>` is `true` when the end of the task delivers
+its outcome to the caller of the command: the task has `notify`, and it is the caller of the command.
+Else it is `false`, also for a task that has not ended and that has another caller. A Ctrl+C after the host accepted the task does not change this. The other commands
+ignore `--background`. Follow such a run with `workflows wait <run-id>` or `workflows resume <run-id>`.
+
+The caller of a command is `PI_SESSION_ID` when `HARNESS_HOST` is the host of the run: a conversation of the host (a
+number) or a Pi session (any other ID). A command with no `HARNESS_HOST`, or with another host, has no caller, such
+as a command of a terminal, of Orda or of a `bash` with no `HARNESS_HOST`. A start with `--background` saves the
+caller in the input of the run as `notify`. A resume that starts a new task saves `notify` only with `--background`,
+whatever the last task had. A task saves `notify` only with a caller, so a task without a caller never has it. A
+caller that is a conversation of the host is also the driver of the task: a start saves it in the input of the run as
+`driver`, and a resume that starts a new task saves the driver of the resume, or no driver, whatever the last task
+had. A Pi session is not a driver, so the sessions of its runs go in the tree `workflows:<root-run-id>`. A resume that
+follows a task that has not ended does not change `notify` or the driver. See
 [The `workflow` tool of the host](#the-workflow-tool-of-the-host) for what `notify` and the driver do.
+
+A caller that reads the end of a task itself gets no message of it. `workflows resume <run-id>` without
+`--background` and `workflows wait <run-id>`, after they print an outcome whose `state` is not `running`, send the
+request `workflows.received` of the entry, `{ type, caller, runId, task }`, to the host of the run, when
+`PI_SESSION_ID` of the command is `notify` of the task. The host takes back the delivery `<run-id>/<task-id>` of that
+caller when it still waits, in one commit, and replies `{ taken }`. It takes back only a delivery of the caller of the
+request, and refuses one that a reply writes now. The rule needs no `HARNESS_HOST`, so a pull from the `bash` of a Pi
+session counts. The command starts the host when none runs. When the request fails, the command writes
+`workflows: run <run-id>: could not take back its message: <error>` on stderr, and its exit code does not change.
+`workflows stop` and `workflows show` do the same, see [Ctrl+C and stop](#ctrlc-and-stop) and [Show](#show).
 
 A run has one live task at a time. When the run's last task has not ended, because it runs in the host or waits for
 the host to start, resume follows that task and prints its outcome. When the host runs, resume prints the progress
@@ -1615,6 +1630,10 @@ as `aborted`, the command prints `aborted <workflow>, which an earlier version s
 `orphaned <title>; it cannot resume`. A command that follows a run that `stop` stops prints the
 `aborted` line and exits 130. An aborted run resumes in a new task.
 
+When the task of this version ended as `aborted` and `PI_SESSION_ID` of `stop` is `notify` of the task, `stop` takes
+back the message of the abort as [Resume](#resume) says: a caller that stops its own run gets no message. A command
+that follows the run and stops it with a second Ctrl+C takes it back in the same way.
+
 Model requests use the retry, stream timeout and compaction settings of Pi's `settings.json` in `~/.pi/agent`, as the
 host reads them. The `.pi/settings.json` of the run's directory does not count.
 
@@ -1630,7 +1649,8 @@ outcome from the host store: `wait` starts no host and no task, so a failed run 
 with` lines and exits 1. A run whose task has not ended is followed as `resume` follows it, with every step of the run
 from its first line, and `wait` starts the host when none runs. `wait` checks the version of the host's task as `resume` does, and refuses a run that another version
 saved with `workflows: run <run-id> was saved by an earlier version of <workflow> and cannot be waited for`, and exits
-4: no wait can ever follow that run.
+4: no wait can ever follow that run. After it prints an outcome whose `state` is not `running`, `wait` takes back the
+message of the end as [Resume](#resume) says, when `PI_SESSION_ID` of the command is `notify` of the task.
 
 Ctrl+C detaches `wait` at once: it prints the `detached` line, or the `detached` JSON line, and exits 130. The run goes
 on in the host. A second Ctrl+C exits and never stops the run. Bad usage prints `usage: workflows wait <run-id>
@@ -1678,9 +1698,9 @@ line of JSON in place of the report lines, for every outcome. Its `state` is the
 - `{ "runId", "state": "aborted" }`: a second Ctrl+C or `workflows stop` aborted the run.
 - `{ "runId", "state": "running", "follow": "started", "workflow", "repository", "posts" }`: with `--background`, the
   host has the run's task, and the command does not follow it. `workflow` is the name of the run's workflow, and
-  `repository` the repository of its worktree, else its directory. `posts` is `true` when the end of the task posts
-  its outcome to the conversation of the command (the task has `notify`, and its driver is the driver of the
-  command), else `false`. The `workflow` tool of the
+  `repository` the repository of its worktree, else its directory. `posts` is `true` when the end of the task delivers
+  its outcome to the caller of the command (the task has `notify`, and it is the caller of the command), else
+  `false`. The `workflow` tool of the
   host and the `workflow` tool of Pi give it as a result that is not an error.
 - `{ "runId", "state": "running", "follow": "detached" }`: Ctrl+C detached the command, and the run goes on in the host.
 - `{ "runId", "state": "running", "follow": "host-stopped" }`: the host stopped while the command followed the run,
@@ -1692,6 +1712,9 @@ stderr line is a `{"progress":[...]}` line of the run, see [Progress](#progress)
 change. An error before the run exists, such as bad usage, prints no `run <run-id>` line and no JSON line. A command
 that loses its wait for the run, with an error that is not a closed host, does not say how the run ended: it prints
 no outcome line, prints `workflows: <error>` and exits 1, and the run goes on in the host.
+
+`workflows show <run-id> --json` has the field `message`, the outcome text of the end of the run, only when the
+command took back the message of that end: see [Show](#show).
 
 ## List
 
@@ -1902,8 +1925,18 @@ run <run-id> <workflow> <state> <title>
   only its first line, with its workflow as its title, and the line `version <v> of workflows.run saved this run, and
   this is version <n>: it cannot resume`. Any other run ends after its calls.
 
-When a call runs again after a resume, `show` shows only its latest attempt. With `--json`, the command prints one JSON
-object with both trees: `{ <run fields>, "agent"?, "todos", "steps", "stepNames", "calls", "agents" }`, with `report` for a run with a
+When a call runs again after a resume, `show` shows only its latest attempt.
+
+For a run of this version whose task ended, `workflows show <run-id>` and `workflows show <run-id> --json` first
+take back the message of the end as [Resume](#resume) says, when `PI_SESSION_ID` of the command is `notify` of the
+task. When the host took it, `show` prints the outcome text of that end, as the message gives it, after its own
+lines, or once when its lines already end with that whole text. With `--json`, the object gets the field `message`
+with that text. When the host did not take it, `show` prints no outcome text and no `message`: the message came
+already, or the host gives it now. A run that still works, a command with another caller or with no caller, `show
+--agents` and `show --pick` take nothing back, and print no outcome text.
+
+With `--json`, the command prints one JSON
+object with both trees: `{ <run fields>, "agent"?, "todos", "steps", "stepNames", "calls", "agents", "message"? }`, with `report` for a run with a
 result or `error` for a failed or orphaned run, never both, with the schema `SHOWN` of `src/cli/commands/show.ts`, a
 union of these three strict shapes. The run fields are those of [List](#list). `agent` is
 `{ "conversation", "host" }`, what `harness attach` needs to open the agent of the run: the agent that works now,
@@ -2305,8 +2338,8 @@ error result of the command's usage error, before a run exists. It sets `HARNESS
   whole output of a call]`. The cut line of a failed or orphaned run is `[… <n> bytes cut; the command workflows log
   <run-id> shows the run and its calls, and workflows log <run-id> <call> prints the whole output of a call]`. `<n>` is the count of bytes between the two parts. `<run-id>` is the run of the outcome, also
   when the error comes from a child run, whose calls `log` shows under the root. A JSON on one line is cut the same
-  way. Every caller text comes from the summary: the result text of the tool, the posted text of a background run,
-  and in Pi the tool text, the background message and the drawn outcome line.
+  way. Every caller text comes from the summary: the result text of the tool, the delivered text of a background
+  run, and in Pi the tool text and the drawn outcome line.
 - `background: true`, with `name`, `script` or `resume`, adds `--background` to the command. With `save`, it is an
   error and no command starts. The result is the outcome with `follow: "started"`, which is not an error. With
   `posts: true`, its text is `run <run-id> started in the background; its result comes as a message in this
@@ -2314,17 +2347,21 @@ error result of the command's usage error, before a run exists. It sets `HARNESS
   <run-id>`. With `posts: false`, its text is `run <run-id> started in the background; no message in this
   conversation gives its result; follow it with resume: "<run-id>", or stop it with the command workflows stop
   <run-id>`.
-- A task whose input has `notify` and `driver` (it saves `notify` only with a driver) posts its outcome to the conversation `driver` in the commit that ends its task,
-  after it ends its sessions. An end commit that fails posts nothing, so the post is always the outcome that the task
-  ends with. The post is a follow-up input of the entry kind `workflows.result`, with the
-  data `{ runId, state }` and the text of the tool result for that outcome, which the same builder as the command
-  makes from the end of the task: `done` with the report lines (with the limits on the summary and the report lines above), `waiting` with
-  the question and how to answer it, `failed` with the error, or `aborted`. Its request ID is `workflows.result:<run-id>/<task-id>`, so each later task of the run posts again. A child run never has `notify`. Nothing is posted
-  when the task has no driver, such as a task that a terminal or Pi started, or when the host stops: the task
-  stays pending and posts when it ends after the restart. A failed post goes to the host's report and does not
-  change the outcome of the run. A `background` resume of a task that has not ended changes nothing: the task
-  posts to its own driver, only when it has `notify`, and the outcome of the resume has `posts: true` only when that
-  driver is the conversation of the resume.
+- A task whose input has `notify`, its caller, delivers its outcome to that caller in the commit that ends its task,
+  after it ends its sessions, with `deliver` of the harness host. An end commit that fails delivers nothing, so the
+  delivery is always the outcome that the task ends with. The key of the delivery is `<run-id>/<task-id>`, so each
+  end of the run is its own delivery, and its text is the text of the tool result for that outcome, which the same
+  builder as the command makes from the end of the task: `done` with the report lines (with the limits on the summary
+  and the report lines above), `waiting` with the question and how to answer it, `failed` with the error, or
+  `aborted`. The push of the host gives it: to a conversation of the host as input, and to a Pi session in the reply
+  of its `answers` request, also after a restart of the host or of Pi. The host holds the deliveries of a caller that
+  works, and gives them as one message after its turn. A child run never has `notify`. Nothing is delivered when the
+  task has no caller, such as a task that a terminal started, or when the host stops: the task stays pending and
+  delivers when it ends after the restart. A failed delivery goes to the host's report and does not change the
+  outcome of the run. A `background` resume of a task that has not ended changes nothing: the task delivers to its
+  own caller, only when it has `notify`, and the outcome of the resume has `posts: true` only when that caller is the
+  caller of the resume. A caller that reads the end itself with `resume`, `wait`, `show` or `stop` takes the delivery
+  back, as [Resume](#resume) says, so no message of it comes.
 - Esc in a conversation aborts the call: the command gets SIGINT, detaches, and the run goes on in the host. The
   result is an error that keeps the running output, so it names the run, says that it is detached, and says to follow
   it with `resume`. A call
@@ -2378,8 +2415,8 @@ When `@vzlentin/workflows` does not resolve, the load fails and Pi reports the e
 checkout through the link `pi/node_modules/@vzlentin/workflows`, see the README.
 
 The extension runs each workflow as a child process of the `workflows` command of its dependency
-(`<package>/dist/cli.js`), with the Node that runs Pi, in the `cwd` of the call, else the directory of the session, always with `--json`. With `background`, the call returns at once, and the extension posts the outcome of the run to the
-session as a message, see [Background runs in Pi](#background-runs-in-pi). So a run that starts in Pi is a normal run of the host of that directory, and `workflows resume`
+(`<package>/dist/cli.js`), with the Node that runs Pi, in the `cwd` of the call, else the directory of the session, always with `--json`. With `background`, the call returns at once, and the outcome of the run comes to the
+session as a message of the harness host, see [Background runs in Pi](#background-runs-in-pi). So a run that starts in Pi is a normal run of the host of that directory, and `workflows resume`
 follows or continues it from a terminal.
 
 ### The `workflow` tool
@@ -2408,8 +2445,8 @@ The tool takes one of `name`, `script`, `resume` or `save`, plus `args` with `na
   error `background works only with name, script or resume`, and no command starts.
 - `cwd`, with `name` or `script`, is the absolute path of the directory where the command starts, in place of the
   directory of the conversation. The project scripts, the `.workflows` configuration and the default repository of the
-  run come from it. The harness host of the host tool stays the host of the conversation; the extension of Pi sets no
-  `HARNESS_HOST`, so its run is a run of the host of `cwd`. The commands that follow a run, `resume` and the
+  run come from it. The harness host of the host tool stays the host of the conversation; the extension of Pi sets
+  `HARNESS_HOST` only when the host of `cwd` is the host of the session, so its run is a run of the host of `cwd`. The commands that follow a run, `resume` and the
   `wait` of a background run in Pi, run in the directory of the conversation, and find the run by its ID through the
   `project` file of its run directory, as from any directory. With `resume` or `save`, it is
   the error `cwd works only with name or script`. A relative path is the error `cwd must be an absolute path: <cwd>`,
@@ -2452,9 +2489,8 @@ is that outcome:
 - `state` `failed` or `orphaned`: the run ended without a result, and `error` is its error message or reason.
 - `state` `aborted`: `workflows stop` or a second Ctrl+C aborted the run.
 - `state` `running` with `follow` `started`: a `background` call started the run, or a new task of it, and does not
-  follow it. The extension sets `posts` to `true`, because its wait posts the outcome. It is not an error, its text is `run <run-id> started in the background; its result comes as a message
-  in this conversation when it ends; follow it with resume: "<run-id>", or stop it with the command workflows stop
-  <run-id>`, and it draws `◉ started in the background`.
+  follow it. `posts` is the `posts` of the command. It is not an error, its text is the text of the host tool for
+  that `posts`, and it draws `◉ started in the background`.
 - `state` `running` with `follow` `detached`: Esc detached the command, and the run goes on in the host.
 - `state` `running` with `follow` `host-stopped`: the host stopped while the command followed the run, which
   continues when the host starts again.
@@ -2463,27 +2499,30 @@ These are the fields of the JSON outcome line of the command.
 
 ### Background runs in Pi
 
+The extension runs each command with the environment of Pi, plus `PI_SESSION_ID` set to the ID of the session
+(`ctx.sessionManager.getSessionId()`), so the session is the caller of its runs. When the host of the directory of the
+call is the host of the directory of the session (`resolveHost` of `@vzlentin/harness/hosts`), it also sets
+`HARNESS_HOST` to that host. Otherwise the environment has no `HARNESS_HOST`, so the run has no caller and its
+result comes in no message: the result of the call has `posts: false`, and its text says so. The result of a run that
+the session started in its host comes as a message of the harness host, in the reply of the `answers` request of the
+session, see [The `workflow` tool of the host](#the-workflow-tool-of-the-host). The extension posts nothing.
+
 At the first `run <run-id>` line of a call with `background`, the extension appends the session entry
 `workflow-background` with the data `{ runId, cwd, workflow }`, with the directory of the session as `cwd`, also for a
 call with `cwd`, and the `name` of the call as `workflow`, which a `script` or a `resume` call does not give. The entry
-has no `repository`. The extension then follows the run with `workflows wait <run-id> --json` in `cwd`. So a call that
-is cut after its run line, with no outcome, still posts the result of its run. A result with `follow: "started"` fills
-the `workflow` and the `repository` of the outcome into the run that the session follows, and the widget shows them; it
-appends no entry. A call with `background` whose own outcome has a `state` that is not `running`, such as a
-resume of a run that ended, ends the run as a resume without `background` does, so the wait posts nothing. The wait
-finds the run by its ID, so it also follows a run of another host. When the wait prints an
-outcome whose `state` is not `running`, the extension sends the message `workflow-result`, with the text of a
-call without `background` for that outcome (the summary, then the report lines of a run that is `done`, with the limits on
-the summary and the report lines of the host tool; for a waiting run,
-the question and how to answer it), the `details` `{ steps, outcome }`,
-`display: true`, `triggerTurn: true` and `deliverAs: "followUp"`. It then appends the session entry
-`workflow-background-end` with the data `{ runId }`. The renderer of `workflow-result` draws the steps and the outcome
-as the tool result draws them, or the text of the message when its `details` are not valid.
+has no `repository`. The extension then follows the run with `workflows wait <run-id> --json` in `cwd`, for its
+widget. So a call that is cut after its run line, with no outcome, still shows the step of its run. A result with
+`follow: "started"` fills the `workflow` and the `repository` of the outcome into the run that the session follows,
+and the widget shows them; it appends no entry. A call with `background` whose own outcome has a `state` that is not
+`running`, such as a resume of a run that ended, ends the run as a resume without `background` does. The wait finds
+the run by its ID, so it also follows a run of another host. The wait runs with the environment of Pi, which has no
+`PI_SESSION_ID`, so it takes nothing back. When the wait prints an outcome whose `state` is not `running`, the
+extension appends the session entry `workflow-background-end` with the data `{ runId }` and stops to follow the run.
 
 At each `session_start`, the extension reads all the entries of the session, of every branch, and follows each run
 whose last `workflow-background` entry comes after its last `workflow-background-end` entry. One extension instance
 has at most one wait for a run, so a second `session_start` or a `background` resume of a followed run starts no
-second wait, and that resume appends no entry. `session_shutdown` sends SIGINT to the waits, which detach and post nothing.
+second wait, and that resume appends no entry. `session_shutdown` sends SIGINT to the waits, which detach.
 
 When the context of `session_start` has a UI (`hasUI`), the extension sets the widget `workflows` below the editor,
 one time at each `session_start`. It sits above the subagents widget of pi-agents, because `pi/package.json` lists
@@ -2505,19 +2544,17 @@ and at the end of each wait. When the session follows no run, the widget draws n
 shutdown, the extension asks for no redraw. As `session_start` follows the pending runs again, they show again after a reload.
 
 An outcome whose `state` is `running`, an outcome line that is not valid, no outcome line, or a wait that does not
-start posts nothing and appends no end entry. The extension then waits 1 s and runs the wait again, and doubles the time
+start appends no end entry. The extension then waits 1 s and runs the wait again, and doubles the time
 before each next wait, up to 60 s. The widget shows the last line of the error of that wait as `<error>`, in
 parentheses after the step, until a later progress line. `session_shutdown` ends these retries, so the next
 `session_start` follows the run again. A wait that exits 4 with no outcome line, for a run that it can never follow (a run that is gone or
-that another version saved), posts nothing and appends the end entry with the data `{ runId, reason }`, where `reason`
+that another version saved), appends the end entry with the data `{ runId, reason }`, where `reason`
 is the last line of the error text that the tool gives for that output: of the stderr text, or `workflows exited with
-<code>` when it is empty, after `run <id>: ` when the wait printed its run line. A crash between the message and the end entry
-posts the outcome again at the next `session_start`.
+<code>` when it is empty, after `run <id>: ` when the wait printed its run line.
 
 A call without `background` that resumes a run that the session follows gives the outcome in its own result. When that
-result has a `state` that is not `running`, the call appends the end entry, the wait posts nothing, and a wait
-that waits to run again stops, so the run leaves the widget. Else the wait
-posts the outcome that it gets.
+result has a `state` that is not `running`, the call appends the end entry, and a wait that waits to run again
+stops, so the run leaves the widget. Else the wait ends the run when it gets its end.
 
 A `save` call returns `{ runId, state: "done", result: { code: 0 }, value: { file }, report: [file] }`, with the absolute path of the
 file that it wrote. A `save` that fails is a normal tool error with the stderr text.

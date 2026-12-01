@@ -5,10 +5,19 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import type { Task, TaskRecord, TaskRuntime } from "@earendil-works/pi-durable";
 import type { Children, Place } from "@vzlentin/harness/children";
+import type { EntryHandles } from "@vzlentin/harness/entry-api";
 import type { ScriptInput } from "../launch/input.ts";
 
-/** What the script task gets from the harness host: the children library and the place of the host's children. */
-export type Host = { readonly children: Children; readonly place: Place };
+/**
+ * What the script task gets from the harness host: the children library, the place of the host's children, and the
+ * deliveries of the host's push.
+ */
+export type Host = {
+	readonly children: Children;
+	readonly place: Place;
+	readonly deliver: EntryHandles["deliver"];
+	readonly takeBack: EntryHandles["takeBack"];
+};
 
 /**
  * The checkpoint of a run: its one phase. The saved calls of its script are documents of the store, so a new task of
@@ -21,7 +30,7 @@ export type Runtime = TaskRuntime<ScriptInput, Checkpoint, JsonValue, object>;
 export type ScriptTask = Task<ScriptInput, Checkpoint, JsonValue, object>;
 
 /** The kind and version of the task of every script run. A run saved by another version cannot resume. */
-export const TASK = { name: "workflows.run", version: 34 } as const;
+export const TASK = { name: "workflows.run", version: 35 } as const;
 
 /** Whether `task` has the kind and version of the script task of this version. */
 export function thisVersion(task: { readonly kind: string; readonly version: number }): boolean {

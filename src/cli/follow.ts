@@ -10,7 +10,7 @@ import { type EndedOutcome, ending, hasEnded, type RunTask, runOutcome, runStatu
 import type { ProgressEvent } from "../run/progress.ts";
 import { title as titleOf } from "../run/result.ts";
 import type { WorkflowOutcome } from "../tool.ts";
-import { abortRun, storeOf } from "./host.ts";
+import { abortRun, storeOf, takeBack } from "./host.ts";
 import type { Terminal } from "./main.ts";
 import { display, programStatus } from "./terminal/redraw.ts";
 
@@ -103,11 +103,15 @@ function aborted(signal: AbortSignal): Promise<void> {
 	});
 }
 
-/** A run that the command follows: the task of `key` in the host of `client`, with the progress after `from`. */
+/**
+ * A run that the command follows: the task of `key`, whose task ID is `task`, in the host of `client`, with the progress
+ * after `from`.
+ */
 export type Following = {
 	readonly id: string;
 	readonly host: string;
 	readonly key: string;
+	readonly task: number;
 	readonly input: ScriptInput;
 	readonly client: Client;
 	/** The number of progress events of the run before the ones that the command shows. */
@@ -121,7 +125,8 @@ export type Background = false | { readonly posts: boolean };
 export type Followed = { readonly code: number; readonly asking: boolean };
 
 /**
- * Shows the progress of the run until its task ends, and reports its outcome. Ctrl+C detaches and leaves the run to
+ * Shows the progress of the run until its task ends, reports its outcome, and takes back its message as `takeBack`
+ * does. Ctrl+C detaches and leaves the run to
  * the host; a second Ctrl+C, also one that came before the window, stops it. A host that stops leaves the run pending.
  * A run that waits for an answer that the terminal can read gives `asking`, after the client and the store close.
  */
@@ -306,7 +311,10 @@ export async function follow(
 		const events = await read();
 		asking = status === "waiting" && terminal.readLine !== undefined && !json && !terminal.interrupt.aborted;
 
-		return reportOutcome(input, info, terminal, json, events, asking);
+		const code = reportOutcome(input, info, terminal, json, events, asking);
+		await takeBack(terminal, run.host, input, run.task);
+
+		return code;
 	}
 }
 

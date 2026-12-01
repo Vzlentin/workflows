@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import type { JsonValue } from "@earendil-works/chord/json";
 import type {
 	CustomEntry,
+	ExtensionAPI,
 	ExtensionCommandContext,
 	ExtensionContext,
 	ExtensionUIContext,
@@ -40,15 +41,17 @@ let tool: Tool;
 /** A fake `workflows` command: its behavior comes from its arguments, which it appends to `args.log`. */
 const FAKE = `#!/bin/sh
 echo "$@" >> args.log
-case "$1 $3" in "resume --background") echo "run $2"; echo '{"runId":"'"$2"'","state":"running","follow":"started","workflow":"campaign","repository":"/repos/orda","posts":false}'; exit 0 ;; esac
-case "$1 $2" in "gated --background") echo "run 20261115T000000-cc000001"; echo '{"runId":"20261115T000000-cc000001","state":"running","follow":"started","workflow":"gated","repository":"/repos/harness","posts":false}'; exit 0 ;; esac
+echo "\${PI_SESSION_ID-none} \${HARNESS_HOST-none}" >> env.log
+P=false; [ -n "$PI_SESSION_ID" ] && [ -n "$HARNESS_HOST" ] && P=true
+case "$1 $3" in "resume --background") echo "run $2"; echo '{"runId":"'"$2"'","state":"running","follow":"started","workflow":"campaign","repository":"/repos/orda","posts":'"$P"'}'; exit 0 ;; esac
+case "$1 $2" in "gated --background") echo "run 20261115T000000-cc000001"; echo '{"runId":"20261115T000000-cc000001","state":"running","follow":"started","workflow":"gated","repository":"/repos/harness","posts":'"$P"'}'; exit 0 ;; esac
 case "$1 $2" in "cutbg --background"|"early --background")
 	[ "$1" = cutbg ] && echo "run 20261116T000000-dd000001"
 	trap 'exit 130' INT
 	echo "started" >&2
 	while :; do sleep 0.02; done ;;
 esac
-case " $* " in *" --background "*) echo "run rb"; echo '{"runId":"rb","state":"running","follow":"started","workflow":"ship","repository":"/repos/workflows","posts":false}'; exit 0 ;; esac
+case " $* " in *" --background "*) echo "run rb"; echo '{"runId":"rb","state":"running","follow":"started","workflow":"ship","repository":"/repos/workflows","posts":'"$P"'}'; exit 0 ;; esac
 case "$1" in
 ok)
 	echo "run r1"; echo '{"progress":["◉ item 1/2: one"]}' >&2
@@ -157,11 +160,25 @@ type PartialParams = {
 	readonly args?: { readonly [key: string]: JsonValue };
 };
 
-/** The context of a tool call in `cwd`. */
+/** The session ID of the context of a tool call. */
+const SESSION = "01a2-session";
+
+/** The context of a tool call in `cwd`, in the session `SESSION`. */
 const contextOf = (cwd: string) => {
-	// SAFETY: `execute` of the workflow tool reads only `ctx.cwd` of its context.
-	return { cwd } as Parameters<Tool["execute"]>[4];
+	// SAFETY: `execute` of the workflow tool reads only `ctx.cwd` and `ctx.sessionManager.getSessionId()` of its context.
+	return { cwd, sessionManager: { getSessionId: () => SESSION } } as Parameters<Tool["execute"]>[4];
 };
+
+/** The folder in the test directory whose host is `elsewhere`; every other directory is in the host `main`. */
+const ELSEWHERE = "elsewhere";
+
+/** The hosts of the tests: a directory under a folder `ELSEWHERE` is in the host `elsewhere`, any other in `main`. */
+const hosts = {
+	resolveHost: (_env: NodeJS.ProcessEnv, cwd: string) => (cwd.split("/").includes(ELSEWHERE) ? ELSEWHERE : "main"),
+};
+
+/** The `PI_SESSION_ID` and the `HARNESS_HOST` of each run of the fake command in `cwd`, or `none`. */
+const envs = async (cwd: string) => (await readFile(join(cwd, "env.log"), "utf8")).trim().split("\n");
 
 async function call(params: Params, signal?: AbortSignal) {
 	const updates: string[] = [];
@@ -192,11 +209,12 @@ function draw(args: PartialParams, result?: Result, isPartial = false): string[]
 
 type Api = Parameters<typeof extension>[0];
 
-type Message = Parameters<Api["sendMessage"]>[0];
+/** The Pi API of the fakes, which also records `sendMessage`, so a test can show that the extension posts nothing. */
+type FakeApi = Api & Pick<ExtensionAPI, "sendMessage">;
 
-type MessageOptions = Parameters<Api["sendMessage"]>[1];
+type Message = Parameters<FakeApi["sendMessage"]>[0];
 
-type Renderer = Parameters<Api["registerMessageRenderer"]>[1];
+type MessageOptions = Parameters<FakeApi["sendMessage"]>[1];
 
 type Command = Parameters<Api["registerCommand"]>[1];
 
@@ -219,7 +237,6 @@ function isWorkflowTool<P extends TSchema, D, S>(
 function fakePi(entries: CustomEntry[] = [], command = ["/bin/sh", join(root, "workflows")]) {
 	const tools: Tool[] = [];
 	const names: string[] = [];
-	const renderers = new Map<string, Renderer>();
 	const commands = new Map<string, Command>();
 	const handlers = new Map<string, Handler[]>();
 	const messages: { message: Message; options: MessageOptions }[] = [];
@@ -229,15 +246,13 @@ function fakePi(entries: CustomEntry[] = [], command = ["/bin/sh", join(root, "w
 		handlers.set(event, [...(handlers.get(event) ?? []), handler]);
 	};
 
-	const pi: Api = {
+	const pi: FakeApi = {
 		registerTool: (registered) => {
 			names.push(registered.name);
 
 			if (isWorkflowTool(registered)) tools.push(registered);
 		},
 		registerCommand: (name, command) => commands.set(name, command),
-		// SAFETY: the extension registers only the renderer of `workflow-result`, which checks its details.
-		registerMessageRenderer: (customType, renderer) => renderers.set(customType, renderer as Renderer),
 		// SAFETY: `on` has one overload for each event, and the fake keeps every handler by its event name. The handlers
 		// of the extension read only `ctx.cwd`, `ctx.hasUI`, `ctx.ui` and `ctx.sessionManager.getEntries()`, which `fire`
 		// gives.
@@ -249,7 +264,7 @@ function fakePi(entries: CustomEntry[] = [], command = ["/bin/sh", join(root, "w
 		},
 	};
 
-	void extension(pi, { command, tool: toolModule, whichMultiplexer });
+	void extension(pi, { command, tool: toolModule, hosts, whichMultiplexer });
 
 	/** Fires `event` with a context in `root` whose session has `entries`, with `ui` when given. */
 	const fire = async (event: string, ui?: ExtensionUIContext, hasUI = ui !== undefined) => {
@@ -269,7 +284,7 @@ function fakePi(entries: CustomEntry[] = [], command = ["/bin/sh", join(root, "w
 
 	if (registered === undefined) throw new Error("the extension registered no tool");
 
-	return { names, registered, renderers, messages, entries, fire, runCommand };
+	return { names, registered, messages, entries, fire, runCommand };
 }
 
 /** A start entry of a background run, with `workflow` when it is given. */
@@ -732,7 +747,7 @@ describe("the workflow tool", () => {
 });
 
 describe("a background run of the workflow tool", () => {
-	it("returns started, and posts the outcome of the run as a message that starts a turn", async () => {
+	it("returns started with the posts of the command, and ends the run with no message", async () => {
 		const pi = fakePi();
 
 		const result = await pi.registered.execute(
@@ -762,26 +777,13 @@ describe("a background run of the workflow tool", () => {
 			["workflow-background", { runId: "rb", cwd: root, workflow: "ship" }],
 		]);
 		await vi.waitFor(() => expect(pi.entries).toHaveLength(2));
-		expect(pi.messages).toEqual([
-			{
-				message: {
-					customType: "workflow-result",
-					content: [{ type: "text", text: "run rb done, exit 0: 1\none" }],
-					display: true,
-					details: {
-						steps: ["✓ plan"],
-						outcome: { runId: "rb", state: "done", result: { code: 0 }, value: 1, report: ["one"] },
-					},
-				},
-				options: { triggerTurn: true, deliverAs: "followUp" },
-			},
-		]);
+		expect(pi.messages).toEqual([]);
 		expect(pi.entries[1]?.customType).toBe("workflow-background-end");
 		expect(pi.entries[1]?.data).toEqual({ runId: "rb" });
 		expect(await readFile(join(root, "args.log"), "utf8")).toBe("ship --background --json\nwait rb --json\n");
 	});
 
-	it("follows a run that started in the cwd of the call from the directory of the session, and posts its outcome", async () => {
+	it("follows a run that started in the cwd of the call from the directory of the session, and ends it", async () => {
 		const other = join(root, "other");
 		await mkdir(other);
 		const id = "20261115T000000-cc000001";
@@ -808,13 +810,13 @@ describe("a background run of the workflow tool", () => {
 		// The wait of the fake runs in the directory of the session: it reads its `go-` and `end-` files there.
 		await writeFile(join(root, `go-${id}`), "");
 		await writeFile(join(root, `end-${id}`), "");
-		await vi.waitFor(() => expect(pi.messages).toHaveLength(1));
-		expect(pi.messages[0]?.message.content).toEqual([{ type: "text", text: `run ${id} done, exit 0: 1\none` }]);
+		await vi.waitFor(() => expect(pi.entries).toHaveLength(2));
 		await vi.waitFor(() => expect(lines()).toEqual([]));
+		expect(pi.messages).toEqual([]);
 		expect(await waits()).toEqual([`wait ${id} --json`]);
 	});
 
-	it("follows a background run from its run line, and posts its outcome when the call is cut after that line", async () => {
+	it("follows a background run from its run line, and ends it when the call is cut after that line", async () => {
 		const id = "20261116T000000-dd000001";
 		const pi = fakePi();
 		const esc = new AbortController();
@@ -833,10 +835,9 @@ describe("a background run of the workflow tool", () => {
 
 		await writeFile(join(root, `go-${id}`), "");
 		await writeFile(join(root, `end-${id}`), "");
-		await vi.waitFor(() => expect(pi.messages).toHaveLength(1));
-		expect(pi.messages[0]?.message.content).toEqual([{ type: "text", text: `run ${id} done, exit 0: 1\none` }]);
 		await vi.waitFor(() => expect(pi.entries).toHaveLength(2));
 		expect(pi.entries[1]?.data).toEqual({ runId: id });
+		expect(pi.messages).toEqual([]);
 	});
 
 	it("follows nothing when a background call is cut before its run line", async () => {
@@ -854,57 +855,27 @@ describe("a background run of the workflow tool", () => {
 		expect(await waits()).toEqual([]);
 	});
 
-	it("posts a failed or aborted run with the run ID to resume", async () => {
-		for (const runId of ["failed", "aborted"]) {
+	it("ends a followed run with no message", async () => {
+		for (const runId of ["rb", "failed", "aborted"]) {
 			const pi = fakePi([startEntry(runId, root)]);
 			await pi.fire("session_start");
 			await vi.waitFor(() => expect(pi.entries).toHaveLength(2));
-			expect(pi.messages).toHaveLength(1);
-			const [{ message } = { message: undefined }] = pi.messages;
-			expect(message?.content).toEqual([{ type: "text", text: expect.stringContaining(`resume: "${runId}"`) }]);
-
-			if (runId !== "failed" || message === undefined) continue;
-			const render = pi.renderers.get("workflow-result");
-
-			const options = {
-				expanded: false,
-				outputPad: 0,
-				keyText: String,
-				keyHint: (key: string, text: string) => `${key} ${text}`,
-			};
-
-			const drawn = render?.({ ...message, role: "custom", timestamp: 0 }, options, theme);
-
-			expect(drawn?.render(200).map((line) => line.trimEnd())).toEqual([
-				"✗ plan",
-				'✗ run failed failed: boom; continue it with resume: "failed"',
-			]);
+			await sleep(100);
+			expect(pi.entries[1]?.data).toEqual({ runId });
+			expect(pi.messages).toEqual([]);
 		}
-	});
-
-	it("posts a long error of a background run cut as the foreground result is, and keeps the whole error in the details", async () => {
-		const pi = fakePi([startEntry("longbad", root)]);
-		await pi.fire("session_start");
-		await vi.waitFor(() => expect(pi.entries).toHaveLength(2));
-		const [{ message } = { message: undefined }] = pi.messages;
-		const outcome = { runId: "longbad", state: "failed" as const, error: "x".repeat(2100) };
-		const text = toolModule.outcomeText(outcome);
-		expect(message?.content).toEqual([{ type: "text", text }]);
-		expect(text.split("\n")[1]).toMatch(/^\[… \d+ bytes cut; the command workflows log longbad shows/);
-		expect(Buffer.byteLength(text)).toBeLessThanOrEqual(2000);
-		expect(message?.details).toEqual(expect.objectContaining({ outcome }));
 	});
 
 	it("watches each run of the session that has no end entry, once", async () => {
 		const pi = fakePi([startEntry("rb", root), startEntry("aborted", root), endEntry("aborted")]);
 		await pi.fire("session_start");
 		await pi.fire("session_start");
-		await vi.waitFor(() => expect(pi.messages).toHaveLength(1));
+		await vi.waitFor(() => expect(pi.entries).toHaveLength(4));
 		expect(await waits()).toEqual(["wait rb --json"]);
-		expect(pi.messages[0]?.message.content).toEqual([{ type: "text", text: "run rb done, exit 0: 1\none" }]);
+		expect(pi.entries[3]?.data).toEqual({ runId: "rb" });
 	});
 
-	it("ends a gone run with its error line as its reason, and posts nothing", async () => {
+	it("ends a gone run with its error line as its reason", async () => {
 		const pi = fakePi([startEntry("gone", root)]);
 		await pi.fire("session_start");
 		await vi.waitFor(() => expect(pi.entries).toHaveLength(2));
@@ -913,7 +884,7 @@ describe("a background run of the workflow tool", () => {
 		expect(await waits()).toEqual(["wait gone --json"]);
 	});
 
-	it("ends a run of another version with the last line of its error, and posts nothing", async () => {
+	it("ends a run of another version with the last line of its error", async () => {
 		const pi = fakePi([startEntry("old", root)]);
 		await pi.fire("session_start");
 		await vi.waitFor(() => expect(pi.entries).toHaveLength(2));
@@ -949,19 +920,18 @@ describe("a background run of the workflow tool", () => {
 		);
 		await vi.waitFor(() => expect(lines()).toEqual([" workflows", " ?: recover ◉ plan"]), { timeout: 3000 });
 		await writeFile(join(root, "end-recover"), "");
-		await vi.waitFor(() => expect(pi.messages).toHaveLength(1));
+		await vi.waitFor(() => expect(pi.entries).toHaveLength(2));
 	});
 
-	it("waits again after a wait that gives no outcome to post, and posts the next outcome", async () => {
+	it("waits again after a wait that gives no end, and ends the run at the next outcome", async () => {
 		const pi = fakePi([startEntry("flaky", root)]);
 		await pi.fire("session_start");
-		await vi.waitFor(() => expect(pi.messages).toHaveLength(1), { timeout: 3000 });
+		await vi.waitFor(() => expect(pi.entries).toHaveLength(2), { timeout: 3000 });
 		expect(await waits()).toEqual(["wait flaky --json", "wait flaky --json"]);
-		expect(pi.messages[0]?.message.content).toEqual([{ type: "text", text: "run flaky done, exit 0: 1\none" }]);
 		expect(pi.entries.map((entry) => entry.data)).toEqual([{ runId: "flaky", cwd: root }, { runId: "flaky" }]);
 	});
 
-	it("lets a foreground resume of a followed run give the outcome, and posts nothing", async () => {
+	it("lets a foreground resume of a followed run give the outcome and end the run", async () => {
 		const pi = fakePi([startEntry("fg", root)]);
 		await pi.fire("session_start");
 		await vi.waitFor(async () => expect(await waits()).toEqual(["wait fg --json"]));
@@ -993,7 +963,7 @@ describe("a background run of the workflow tool", () => {
 		expect(pi.entries.map((entry) => entry.data)).toEqual([{ runId: "sleepy", cwd: root }, { runId: "sleepy" }]);
 	});
 
-	it("detaches the waits at shutdown, and posts nothing", async () => {
+	it("detaches the waits at shutdown, and records no end", async () => {
 		const pi = fakePi([startEntry("long", root)]);
 		await pi.fire("session_start");
 		await vi.waitFor(() => readFile(join(root, "waiting")));
@@ -1028,7 +998,7 @@ describe("a background run of the workflow tool", () => {
 		await vi.waitFor(() => expect(pi.entries).toHaveLength(2));
 		await vi.waitFor(() => expect(lines()).toEqual([]));
 		expect(widgets).toHaveLength(1);
-		expect(pi.messages[0]?.message.content).toEqual([{ type: "text", text: `run ${id} done, exit 0: 1\none` }]);
+		expect(pi.messages).toEqual([]);
 		expect(pi.entries[1]?.data).toEqual({ runId: id });
 	});
 
@@ -1043,7 +1013,7 @@ describe("a background run of the workflow tool", () => {
 
 		await writeFile(join(root, `go-${first}`), "");
 		await writeFile(join(root, `end-${first}`), "");
-		await vi.waitFor(() => expect(pi.messages).toHaveLength(1));
+		await vi.waitFor(() => expect(pi.entries).toHaveLength(3));
 		await vi.waitFor(() => expect(lines()).toEqual([" workflows", " campaign: orda bb814010 starting"]));
 
 		await writeFile(join(root, `go-${second}`), "");
@@ -1057,7 +1027,7 @@ describe("a background run of the workflow tool", () => {
 		const fake = fakeUi();
 		await pi.fire("session_start", fake.ui, false);
 		await pi.registered.execute("call-1", { name: "ship", background: true }, undefined, undefined, contextOf(root));
-		await vi.waitFor(() => expect(pi.messages).toHaveLength(1));
+		await vi.waitFor(() => expect(pi.entries).toHaveLength(2));
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		expect([fake.widgets, fake.reads()]).toEqual([[], 0]);
 	});
@@ -1073,6 +1043,30 @@ describe("a background run of the workflow tool", () => {
 		await vi.waitFor(() => readFile(join(root, "detached")));
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		expect(renders()).toBe(drawn);
+	});
+
+	it("runs the command with the session ID, and with the host of the session when the directory of the call has the same host", async () => {
+		const other = join(root, "other");
+		await mkdir(other);
+		await call({ name: "ok" });
+		await tool.execute("call-1", { name: "ok", cwd: other }, undefined, undefined, contextOf(root));
+		expect(await envs(root)).toEqual([`${SESSION} main`]);
+		expect(await envs(other)).toEqual([`${SESSION} main`]);
+	});
+
+	it("runs the command with no host when the directory of the call has another host, and keeps posts false", async () => {
+		const elsewhere = join(root, ELSEWHERE);
+		await mkdir(elsewhere);
+		const params = { name: "ship", background: true, cwd: elsewhere };
+		const result = await tool.execute("call-1", params, undefined, undefined, contextOf(root));
+		expect(await envs(elsewhere)).toEqual([`${SESSION} none`]);
+		expect(result.structuredContent).toEqual(expect.objectContaining({ runId: "rb", posts: false }));
+		expect(result.content).toEqual([
+			{
+				type: "text",
+				text: 'run rb started in the background; no message in this conversation gives its result; follow it with resume: "rb", or stop it with the command workflows stop rb',
+			},
+		]);
 	});
 
 	it("refuses background with save, and answer without resume, and runs no command", async () => {
@@ -1305,9 +1299,7 @@ async function load(): Promise<Tool> {
 			if (isWorkflowTool(registered)) tools.push(registered);
 		},
 		registerCommand: () => {},
-		registerMessageRenderer: () => {},
 		on: () => () => {},
-		sendMessage: () => {},
 		appendEntry: () => {},
 	};
 

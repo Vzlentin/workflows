@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { resolveHost } from "@vzlentin/harness/hosts";
 import { Todo } from "@vzlentin/harness/todo";
 import { type Static, Type } from "typebox";
+import type { ScriptInput } from "../../launch/input.ts";
 import { RUN_FIELDS, type TaskFields, taskFields } from "../../records/run.ts";
 import { endMark, type Mark, type Progress } from "../../records/steps.ts";
 import { reading, runRecords, runTasks } from "../../records/store.ts";
@@ -21,10 +22,10 @@ import { stepName } from "../../run/keys.ts";
 import { hasEnded, type RunStatus, type RunTask, runOutcome, taskOf } from "../../run/past.ts";
 import { title as titleOf } from "../../run/result.ts";
 import { current, TASK } from "../../run/version.ts";
-import { stateText } from "../../tool.ts";
+import { outcomeText, stateText } from "../../tool.ts";
 import { UsageError, withUsage } from "../../workflow/find.ts";
 import { abortedWithin, endOf } from "../follow.ts";
-import { storeOf } from "../host.ts";
+import { storeOf, takeBack } from "../host.ts";
 import type { Choose, Terminal } from "../main.ts";
 import {
 	type ListedRun,
@@ -47,8 +48,8 @@ const RUN_AGENT = Type.Object({ conversation: Type.Number(), host: Type.String()
 
 /**
  * The fields of every run of `show --json`: the run fields, its agent when it has one, its todos, its step lines, the
- * name that `workflows log` takes for each step line, or null for a line that is no step, its calls and its agents, as
- * `show --agents --json` gives them.
+ * name that `workflows log` takes for each step line, or null for a line that is no step, its calls, its agents, as
+ * `show --agents --json` gives them, and the outcome text of the message of its end that the command took back.
  */
 const SHOWN_FIELDS = {
 	...RUN_FIELDS,
@@ -58,6 +59,7 @@ const SHOWN_FIELDS = {
 	stepNames: Type.Array(Type.Union([Type.String(), Type.Null()])),
 	calls: Type.Array(SHOWN_CALL),
 	agents: Type.Array(AGENT_ROW),
+	message: Type.Optional(Type.String()),
 };
 
 /** The report lines of a run with a result. */
@@ -92,7 +94,9 @@ const PICK_POLL_MS = 1000;
  * Prints the steps of a run as a tree, or with `--agents` its agents, then its report lines, or how it ended. A run
  * without steps prints its calls. With `--pick`, it asks on the terminal for a run when no run ID is given, then for a
  * line of that run, and prints the conversation of the agent of that line. It reads the task records, the progress, and
- * the call records when it needs them, from the host store only.
+ * the call records when it needs them, from the host store. Without `--agents` and `--pick`, a run that ended first
+ * takes back its message as `takeBack` does: when the host took it, the command prints the outcome text after its own
+ * lines, once, or gives it in the field `message` with `--json`.
  */
 export async function show(args: readonly string[], terminal: Terminal, json: boolean): Promise<number> {
 	const { values, positionals } = withUsage(
@@ -135,6 +139,8 @@ export async function show(args: readonly string[], terminal: Terminal, json: bo
 		shown.fields,
 	);
 
+	// The message of the end goes before the print, so the outcome text shows once: here or in the message.
+	const message = agents ? undefined : await takenMessage(shown, terminal);
 	const agent = runAgent(rows);
 
 	if (agent !== undefined) fields.agent = { conversation: agent.conversation, host: shown.host };
@@ -151,12 +157,30 @@ export async function show(args: readonly string[], terminal: Terminal, json: bo
 		const stepNames = entries.map(({ step, n }) => (n === undefined ? null : stepName(id, step.runId, n)));
 
 		const runShown: Static<typeof SHOWN> = { ...fields, ...end, todos, steps, stepNames, calls, agents: rows };
+
+		if (message !== undefined) runShown.message = message;
 		terminal.stdout(JSON.stringify(runShown));
 	} else {
-		for (const entry of shownLines(shown, now)) terminal.stdout(entry.text);
+		const lines = shownLines(shown, now).map((entry) => entry.text);
+		const texts = message?.split("\n") ?? [];
+		const shownAlready = texts.length <= lines.length && texts.every((text, i) => lines.at(i - texts.length) === text);
+
+		for (const line of shownAlready ? lines : [...lines, ...texts]) terminal.stdout(line);
 	}
 
 	return 0;
+}
+
+/**
+ * The outcome text of the end of the run `read`, when the command took back its message as `takeBack` does, else
+ * undefined: the run did not end, the command is not its caller, or the message came already.
+ */
+async function takenMessage(read: ShownRun, terminal: Terminal): Promise<string | undefined> {
+	const { ending } = read;
+
+	if (ending === undefined) return undefined;
+
+	return (await takeBack(terminal, read.host, ending.input, ending.task)) ? ending.text : undefined;
 }
 
 /**
@@ -176,6 +200,8 @@ type ShownRun = {
 	readonly progress: Progress;
 	readonly footer: readonly string[];
 	readonly end: ShownEnd | undefined;
+	/** The input, the task ID and the outcome text of the task of this version that ended. */
+	readonly ending: { readonly input: ScriptInput; readonly task: number; readonly text: string } | undefined;
 };
 
 /**
@@ -200,9 +226,11 @@ export async function readRun(run: SavedRun, withCalls: boolean): Promise<ShownR
 	const title = titleOf(input, events);
 	const footer: string[] = [];
 	let end: ShownEnd | undefined;
+	let ending: ShownRun["ending"];
 
 	if (ended) {
 		const outcome = runOutcome(input, task);
+		ending = { input, task: task.id, text: outcomeText(outcome) };
 
 		if ("report" in outcome) {
 			footer.push(...outcome.report);
@@ -232,6 +260,7 @@ export async function readRun(run: SavedRun, withCalls: boolean): Promise<ShownR
 		progress,
 		footer,
 		end,
+		ending,
 	};
 }
 
@@ -259,6 +288,7 @@ function otherRun(run: SavedRun, task: RunTask, fields: TaskFields): ShownRun {
 		progress,
 		footer,
 		end: undefined,
+		ending: undefined,
 	};
 }
 

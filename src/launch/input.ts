@@ -133,34 +133,40 @@ export type ScriptInput = Omit<Args, "repo" | "base" | "branch"> & {
 	 */
 	readonly driver?: string;
 	/**
-	 * Set by `--background`, and saved only with `driver`: the end of the task posts its outcome as a message to the
-	 * conversation `driver`.
+	 * The caller that the end of the task delivers its outcome to, through the harness host: a host conversation or a Pi
+	 * session. Set by `--background`, and saved only with a caller.
 	 */
-	readonly notify?: true;
+	readonly notify?: string;
 	readonly worktree?: Worktree;
 };
 
 /**
- * The driver of a task that a command of the environment `env` starts in the host `host`: the host conversation
- * `PI_SESSION_ID`, when the command runs in a shell of a conversation of that host, or undefined.
+ * The caller of a command of the environment `env` for a run in the host `host`: `PI_SESSION_ID`, a host conversation
+ * or a Pi session, when `HARNESS_HOST` is `host`, or undefined.
  */
-export function driverOf(env: NodeJS.ProcessEnv, host: string): string | undefined {
-	const conversation = env[PI_SESSION_ID];
+export function callerOf(env: NodeJS.ProcessEnv, host: string): string | undefined {
+	const caller = env[PI_SESSION_ID];
 
-	if (env[HARNESS_HOST] !== host || conversation === undefined) return undefined;
-
-	return /^\d+$/.test(conversation) ? conversation : undefined;
+	return env[HARNESS_HOST] !== host || caller === undefined || caller === "" ? undefined : caller;
 }
 
 /**
- * The input of a new task of the run `input`, with the driver `driver`, or no driver when it is undefined, and with
- * `notify` only when the task runs in the `background` and has a driver.
+ * The driver of a task of the caller `caller`: the caller when it is a host conversation, a number, or undefined. A Pi
+ * session is not a driver, so the sessions of its runs go in the tree of the root run.
  */
-export function drivenInput(input: ScriptInput, driver: string | undefined, background: boolean): ScriptInput {
-	const { notify: _replaced, ...rest } = input;
-	const driven = withDriver(rest, driver);
+export function driverOf(caller: string | undefined): string | undefined {
+	return caller !== undefined && /^\d+$/.test(caller) ? caller : undefined;
+}
 
-	return background && driver !== undefined ? { ...driven, notify: true } : driven;
+/**
+ * The input of a new task of the run `input` for the caller `caller`: with its driver, or no driver, and with `notify`
+ * set to the caller only when the task runs in the `background` and has a caller.
+ */
+export function drivenInput(input: ScriptInput, caller: string | undefined, background: boolean): ScriptInput {
+	const { notify: _replaced, ...rest } = input;
+	const driven = withDriver(rest, driverOf(caller));
+
+	return background && caller !== undefined ? { ...driven, notify: caller } : driven;
 }
 
 /**
@@ -170,26 +176,26 @@ export function drivenInput(input: ScriptInput, driver: string | undefined, back
  */
 export async function resumedInput(
 	input: ScriptInput,
-	driver: string | undefined,
+	caller: string | undefined,
 	background: boolean,
 ): Promise<ScriptInput> {
 	if (input.tables === undefined) throw new Error(`run ${input.runId} is a child run: resume its root run`);
 	const agents = mergeRoles([input.agents, await readAgents(input.tables)]);
 
-	return drivenInput({ ...input, bundle: { ...input.bundle, agents } }, driver, background);
+	return drivenInput({ ...input, bundle: { ...input.bundle, agents } }, caller, background);
 }
 
-/** Whether the end of the task of `input` posts its outcome to the conversation `driver`. */
-export function posts(input: ScriptInput): input is ScriptInput & { readonly notify: true; readonly driver: string } {
-	return input.notify === true && input.driver !== undefined;
+/** Whether the end of the task of `input` delivers its outcome to the caller `notify`. */
+export function posts(input: ScriptInput): input is ScriptInput & { readonly notify: string } {
+	return input.notify !== undefined;
 }
 
 /**
- * Whether the end of the task of `input` posts its outcome to the conversation `driver`, the driver of the command that
- * follows the task. A task that another conversation drives posts to that conversation, not to `driver`.
+ * Whether the end of the task of `input` delivers its outcome to `caller`, the caller of the command that follows the
+ * task. A task of another caller delivers to that caller, not to `caller`.
  */
-export function postsTo(input: ScriptInput, driver: string | undefined): boolean {
-	return posts(input) && input.driver === driver;
+export function postsTo(input: ScriptInput, caller: string | undefined): boolean {
+	return posts(input) && input.notify === caller;
 }
 
 /** `input` with the driver `driver`, or with no driver when it is undefined. */

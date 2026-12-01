@@ -21,8 +21,10 @@ import { promisify } from "node:util";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type Cursor, createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { AnswerListener } from "@vzlentin/harness/answers";
 import { request } from "@vzlentin/harness/client";
 import { addHost } from "@vzlentin/harness/hosts";
+import type { Delivery } from "@vzlentin/harness/protocol";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
@@ -30,6 +32,7 @@ import { LISTED } from "../src/cli/commands/list.ts";
 import { SHOWN, SHOWN_AGENTS } from "../src/cli/commands/show.ts";
 import { CtrlC } from "../src/cli/follow.ts";
 import { programStatus } from "../src/cli/terminal/redraw.ts";
+import { CLI_COMMAND } from "../src/command.ts";
 import { newRunId } from "../src/launch/input.ts";
 import { SessionsDoc } from "../src/run/sessions.ts";
 import { TASK } from "../src/run/version.ts";
@@ -1634,6 +1637,44 @@ async function until(check: () => Promise<boolean>): Promise<void> {
 	while (!(await check())) await new Promise((resolve) => setTimeout(resolve, 20));
 }
 
+/** How long a test waits after the turn of the host agent for an input that must not come. */
+const QUIET_MS = 500;
+
+/** The prompts of the turns that the inputs with the result of a run started, in order. */
+const resultPrompts = (model: FakeModel) =>
+	model.calls.filter(({ kind }) => kind === "result").map(({ prompt }) => prompt);
+
+/**
+ * Starts the gated script in the background with the `workflow` tool of the host agent, and gives its run ID once
+ * the run reached its gate.
+ */
+async function gatedInBackground(): Promise<string> {
+	const script = `await sh(${JSON.stringify(`cd ${root} && ./gate.sh g`)})\nreturn "done"`;
+	await tellAgent(`Script workflow: ${JSON.stringify({ script, background: true })}`);
+	const id = /^run (\S+) /.exec((await nextResult(0)).text)?.[1] ?? "";
+	await reached("g");
+
+	return id;
+}
+
+/**
+ * Runs `command` with the `bash` tool of the host agent, in one turn, and gives its output, after the `count` earlier
+ * results of `bash`.
+ */
+async function inShell(command: string, count = 0): Promise<string> {
+	await tellAgent(`Script bash: ${command}`);
+
+	return (await nextResult(count, "main", "bash")).text;
+}
+
+/** The command that opens the gate and waits for the end of the run `id` as no caller, so it takes nothing back. */
+const endRun = (id: string) => `touch ${root}/g.open && env -u PI_SESSION_ID ${CLI_COMMAND} wait ${id} >/dev/null`;
+
+/** An `AnswerListener` of the Pi session `caller` that collects the deliveries of each reply in `deliveries`. */
+function listen(caller: string, deliveries: Delivery[]): AnswerListener {
+	return new AnswerListener(caller, (got) => deliveries.push(...got), { start: false, onError: () => {} });
+}
+
 describe("the workflow tool of the harness host", () => {
 	beforeEach(() => piSettings(root, [], { defaultProvider: "anthropic", defaultModel: "claude-haiku-5" }));
 
@@ -2077,7 +2118,6 @@ return "done"`;
 			expect(await postedResults("demo")).toEqual([
 				{
 					text: `run ${id} done, exit 0: {}\nran\nchild`,
-					data: { runId: id, state: "done" },
 					conversation: 1,
 				},
 			]);
@@ -2194,12 +2234,10 @@ return "done"`;
 			expect(await postedResults()).toEqual([
 				{
 					text: `run ${id} failed: sh exited with 1: test -f ${root}/ok; continue it with resume: "${id}"`,
-					data: { runId: id, state: "failed" },
 					conversation: 1,
 				},
 				{
 					text: `run ${id} aborted; continue it with resume: "${id}"`,
-					data: { runId: id, state: "aborted" },
 					conversation: 1,
 				},
 			]);
@@ -2238,9 +2276,11 @@ return "done"`;
 				{ status: "terminal", outcome: "failed" },
 				{ status: "terminal", outcome: "completed" },
 			]);
-			expect((await postedResults()).map(({ data }) => data)).toEqual([{ runId: id, state: "failed" }]);
+			expect((await postedResults()).map(({ text }) => text)).toEqual([
+				`run ${id} failed: sh exited with 1: test -f ${root}/ok; continue it with resume: "${id}"`,
+			]);
 			expect((await inputsOf(id)).map(({ driver, notify }) => ({ driver, notify }))).toEqual([
-				{ driver: "1", notify: true },
+				{ driver: "1", notify: "1" },
 				{ driver: undefined, notify: undefined },
 			]);
 		} finally {
@@ -2277,9 +2317,7 @@ return "done"`;
 				`run ${id} started in the background; its result comes as a message in this conversation when it ends; follow it with resume: "${id}", or stop it with the command workflows stop ${id}`,
 			);
 			await until(async () => (await rootTasks(id))[1]?.status === "terminal");
-			expect(await postedResults()).toEqual([
-				{ text: `run ${id} done, exit 0: "done"\ndone`, data: { runId: id, state: "done" }, conversation: 1 },
-			]);
+			expect(await postedResults()).toEqual([{ text: `run ${id} done, exit 0: "done"\ndone`, conversation: 1 }]);
 			// The sessions of the second task go under the conversation that drives it.
 			expect(await lineages()).toEqual([{ root: "1", parent: "1", depth: 1 }]);
 		} finally {
@@ -2368,12 +2406,174 @@ return "done"`;
 			await writeFile(join(root, "g.open"), "");
 			await until(async () => (await rootTasks(id))[0]?.status === "terminal");
 			await until(async () => model.count("result") === 1);
-			expect(await postedResults()).toEqual([
-				{ text: `run ${id} done, exit 0: "done"\ndone`, data: { runId: id, state: "done" }, conversation: 1 },
-			]);
+			expect(await postedResults()).toEqual([{ text: `run ${id} done, exit 0: "done"\ndone`, conversation: 1 }]);
 			expect(await rootTasks(id)).toEqual([{ status: "terminal", outcome: "completed" }]);
 		} finally {
 			await again.close();
+		}
+	});
+
+	it("gives no message to the conversation that stops its own background run", async () => {
+		const model = hostModel();
+		const host = await startHost("main", model.models);
+
+		try {
+			const id = await gatedInBackground();
+			const output = await inShell(`${CLI_COMMAND} stop ${id}`);
+			expect(output).toContain(`aborted stdin; continue with: workflows resume ${id}`);
+			expect(await rootTasks(id)).toEqual([{ status: "terminal", outcome: "aborted" }]);
+			await new Promise((resolve) => setTimeout(resolve, QUIET_MS));
+			expect(resultPrompts(model)).toEqual([]);
+			expect(await postedResults()).toEqual([]);
+		} finally {
+			await host.close();
+		}
+	});
+
+	it("gives no message to the conversation that follows its background run to the end with a resume", async () => {
+		const model = hostModel();
+		const host = await startHost("main", model.models);
+
+		try {
+			const id = await gatedInBackground();
+			await tellAgent(`Script workflow: ${JSON.stringify({ resume: id })}`);
+			await writeFile(join(root, "g.open"), "");
+			expect((await nextResult(1)).text).toBe(`run ${id} done, exit 0: "done"\ndone`);
+			await new Promise((resolve) => setTimeout(resolve, QUIET_MS));
+			expect(resultPrompts(model)).toEqual([]);
+			expect(await postedResults()).toEqual([]);
+		} finally {
+			await host.close();
+		}
+	});
+
+	it("delivers the outcome of a background run of a Pi session in the reply of its answers request", async () => {
+		const host = await startHost("main", hostModel().models);
+		const deliveries: Delivery[] = [];
+		process.env.HARNESS_HOST = "main";
+		process.env.PI_SESSION_ID = "pi-session";
+		const listener = listen("pi-session", deliveries);
+
+		try {
+			await writeFile(join(root, "quick.js"), 'return "done"');
+			const started = await workflows(["quick.js", "--background", "--json"], { cwd: root, host });
+			const id = started.id ?? "";
+			expect(JSON.parse(started.stdout.at(-1) ?? "null")).toEqual(expect.objectContaining({ posts: true }));
+			await until(async () => deliveries.length === 1);
+			expect(deliveries).toEqual([
+				{
+					source: "entry",
+					key: expect.stringMatching(new RegExp(`^${id}/\\d+$`)),
+					text: `run ${id} done, exit 0: "done"\ndone`,
+				},
+			]);
+			expect((await inputsOf(id)).map(({ driver, notify }) => ({ driver, notify }))).toEqual([
+				{ driver: undefined, notify: "pi-session" },
+			]);
+		} finally {
+			listener.close();
+			await host.close();
+		}
+	});
+
+	it("keeps the outcome for a Pi session that closed until it opens its answers request again", async () => {
+		let host = await startHost("main", hostModel().models);
+		const deliveries: Delivery[] = [];
+		process.env.HARNESS_HOST = "main";
+		process.env.PI_SESSION_ID = "pi-session";
+		let id = "";
+
+		try {
+			const before = listen("pi-session", deliveries);
+			const script = `await sh(${JSON.stringify(`cd ${root} && ./gate.sh g`)})\nreturn "done"`;
+			await writeFile(join(root, "later.js"), script);
+			id = (await workflows(["later.js", "--background", "--json"], { cwd: root, host })).id ?? "";
+			await reached("g");
+			before.close();
+			await writeFile(join(root, "g.open"), "");
+			await until(async () => (await rootTasks(id))[0]?.status === "terminal");
+		} finally {
+			await host.close();
+		}
+
+		expect(deliveries).toEqual([]);
+		host = await startHost("main", hostModel().models);
+		const after = listen("pi-session", deliveries);
+
+		try {
+			await until(async () => deliveries.length === 1);
+			expect(deliveries.map(({ text }) => text)).toEqual([`run ${id} done, exit 0: "done"\ndone`]);
+		} finally {
+			after.close();
+			await host.close();
+		}
+	});
+
+	it("gives no message to the conversation that reads the end of its run with workflows show", async () => {
+		const model = hostModel();
+		const host = await startHost("main", model.models);
+
+		try {
+			const id = await gatedInBackground();
+			const output = await inShell(`${endRun(id)}; ${CLI_COMMAND} show ${id}`);
+			expect(output).toContain(`\ndone\nrun ${id} done, exit 0: "done"\ndone`);
+			await new Promise((resolve) => setTimeout(resolve, QUIET_MS));
+			expect(resultPrompts(model)).toEqual([]);
+			expect(await postedResults()).toEqual([]);
+		} finally {
+			await host.close();
+		}
+	});
+
+	it("gives the outcome text in the field message of show --json, for the caller of the run only", async () => {
+		const model = hostModel();
+		const host = await startHost("main", model.models);
+
+		try {
+			const id = await gatedInBackground();
+			const show = `${CLI_COMMAND} show ${id} --json`;
+			const output = await inShell(`${endRun(id)}; PI_SESSION_ID=2 ${show}; ${show}`);
+			const shown = output.split("\n").flatMap((line) => (line.startsWith("{") ? [JSON.parse(line)] : []));
+			expect(shown.map(({ message }) => message)).toEqual([undefined, `run ${id} done, exit 0: "done"\ndone`]);
+			expect(shown.every((one) => Value.Check(SHOWN, one))).toBe(true);
+			await new Promise((resolve) => setTimeout(resolve, QUIET_MS));
+			expect(resultPrompts(model)).toEqual([]);
+		} finally {
+			await host.close();
+		}
+	});
+
+	it("prints no outcome text with show when the message of the run already came", async () => {
+		const model = hostModel();
+		const host = await startHost("main", model.models);
+
+		try {
+			const script = 'return "done"';
+			await tellAgent(`Script workflow: ${JSON.stringify({ script, background: true })}`);
+			const id = /^run (\S+) /.exec((await nextResult(0)).text)?.[1] ?? "";
+			await until(async () => resultPrompts(model).length === 1);
+			const output = await inShell(`${CLI_COMMAND} show ${id}; ${CLI_COMMAND} show ${id} --json`);
+			const [shown, ...rest] = output.split("\n").flatMap((line) => (line.startsWith("{") ? [JSON.parse(line)] : []));
+			expect([shown?.message, rest]).toEqual([undefined, []]);
+			expect(output).not.toContain(`run ${id} done, exit 0`);
+			expect(resultPrompts(model)).toEqual([`run ${id} done, exit 0: "done"\ndone`]);
+		} finally {
+			await host.close();
+		}
+	});
+
+	it("keeps the message when another caller reads the run with show, or when the run still works", async () => {
+		const model = hostModel();
+		const host = await startHost("main", model.models);
+
+		try {
+			const id = await gatedInBackground();
+			await inShell(`${CLI_COMMAND} show ${id}; ${endRun(id)}; PI_SESSION_ID=2 ${CLI_COMMAND} show ${id}`);
+			await until(async () => resultPrompts(model).length === 1);
+			await new Promise((resolve) => setTimeout(resolve, QUIET_MS));
+			expect(resultPrompts(model)).toEqual([`run ${id} done, exit 0: "done"\ndone`]);
+		} finally {
+			await host.close();
 		}
 	});
 
@@ -2393,7 +2593,6 @@ return "done"`;
 			expect(await postedResults()).toEqual([
 				{
 					text: `run ${id} failed: the end did not commit; continue it with resume: "${id}"`,
-					data: { runId: id, state: "failed" },
 					conversation: 1,
 				},
 			]);

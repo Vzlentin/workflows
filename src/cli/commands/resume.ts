@@ -1,7 +1,7 @@
 /** `workflows resume <run-id>` and `workflows wait <run-id>`: continue or follow a run. */
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import type { Client } from "@vzlentin/harness/client";
-import { driverOf, postsTo, resumedInput } from "../../launch/input.ts";
+import { callerOf, postsTo, resumedInput } from "../../launch/input.ts";
 import { checkWorktree } from "../../launch/worktree.ts";
 import { callRecords, type Opened, reading } from "../../records/store.ts";
 import { answerAsk, type Asks, readAsk } from "../../run/asks.ts";
@@ -9,7 +9,7 @@ import { ownedBy } from "../../run/keys.ts";
 import { hasEnded, runStatus } from "../../run/past.ts";
 import { UsageError, withUsage } from "../../workflow/find.ts";
 import { type Background, type Following, follow, outcomeOf, reportOutcome } from "../follow.ts";
-import { checkVersion, connectTo, startTask } from "../host.ts";
+import { checkVersion, connectTo, startTask, takeBack } from "../host.ts";
 import type { Terminal } from "../main.ts";
 import { checked, inputOf, lastTaskIn, oneRunId, eventsOf, savedRun, UnfollowableRun } from "../saved.ts";
 import { programStatus } from "../terminal/redraw.ts";
@@ -62,14 +62,17 @@ export async function resume(
 	if (waiting && answer === undefined && !wait && !json && !background && terminal.readLine !== undefined) {
 		terminal.stdout(`run ${run.id}`);
 		reportOutcome(input, task, terminal, json, await eventsOf(run), true);
+		await takeBack(terminal, run.host, input, task.id);
 
 		return answering(run.id, terminal);
 	}
 
 	if (ended && (wait || waiting || status === "done")) {
 		terminal.stdout(`run ${run.id}`);
+		const code = outcomeOf(input, task, terminal, json, await eventsOf(run));
+		await takeBack(terminal, run.host, input, task.id);
 
-		return outcomeOf(input, task, terminal, json, await eventsOf(run));
+		return code;
 	}
 
 	const key = ended ? read.keys.next : read.keys.keyOf(task);
@@ -80,15 +83,16 @@ export async function resume(
 		? { ...terminal, following: () => {}, stopWindowMs: 0, readLine: undefined }
 		: terminal;
 
-	// The new task has the driver of this command, and posts only with `--background`. A task that has not ended keeps
-	// its driver, so it posts to this command's conversation only when it drives the task. The new task also gets the
+	// The new task has the caller of this command, and delivers only with `--background`. A task that has not ended
+	// keeps its caller, so it delivers to this command's caller only when it is that caller. The new task also gets the
 	// agents tables of this command's environment, and a bad table fails here, before any task starts. A task that has
 	// not ended keeps its table.
-	const driver = driverOf(process.env, run.host);
-	const sent = ended ? await resumedInput(input, driver, background) : input;
+	const caller = callerOf(process.env, run.host);
+	const sent = ended ? await resumedInput(input, caller, background) : input;
 	followed.following(true);
 	let client: Client | undefined;
 	let from: number;
+	let followedTask: number;
 
 	try {
 		if (ended) {
@@ -97,6 +101,7 @@ export async function resume(
 			from = (await eventsOf(run)).length;
 			client = await connectTo(terminal, run.host, true);
 			const started = await startTask(client, run.host, sent, key);
+			followedTask = started.id;
 
 			// Another resume of the run that took the same key first started its task, which this one then follows.
 			if (!isDeepStrictEqual(await inputOf(run, started.id), JSON.parse(JSON.stringify(sent)))) {
@@ -117,7 +122,9 @@ export async function resume(
 				from = started === -1 ? events.length : started;
 			}
 
-			checkVersion(client, run.host, await client.request({ type: "task", key }));
+			const info = await client.request({ type: "task", key });
+			checkVersion(client, run.host, info);
+			followedTask = info.id;
 		}
 	} catch (error) {
 		client?.close();
@@ -129,10 +136,10 @@ export async function resume(
 
 	// A wait shows every step of the run, from its first execution.
 	return followAnswering(
-		{ id: run.id, host: run.host, key, input: sent, client, from: wait ? 0 : from },
+		{ id: run.id, host: run.host, key, task: followedTask, input: sent, client, from: wait ? 0 : from },
 		followed,
 		json,
-		background && { posts: postsTo(sent, driver) },
+		background && { posts: postsTo(sent, caller) },
 	);
 }
 

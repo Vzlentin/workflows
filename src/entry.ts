@@ -2,7 +2,8 @@
  * The entry of workflows in the harness host. The host loads it, from harness's `entries.json`, and starts its script task for
  * `workflows <wf>`, so a run executes in the host, with its sessions on the host's children library. It also gives the
  * conversations of the host the `workflow` tool, which runs the `workflows` command of this package as a child process,
- * and the host agent the catch-up hook `workflows.runs`, which tells it about the runs that ended.
+ * the host agent the catch-up hook `workflows.runs`, which tells it about the runs that ended, and the commands the
+ * request type `workflows.received`, which takes back the message of an end that the caller read itself.
  */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -14,6 +15,7 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { CLI } from "./command.ts";
 import { runsCatchUp } from "./run/catchup.ts";
+import { receivedRequest } from "./run/received.ts";
 import { scriptTask } from "./run/task.ts";
 import type { Host } from "./run/version.ts";
 import {
@@ -59,8 +61,8 @@ async function hostNameOf(env: ExecutionEnv, context: Context): Promise<string> 
 }
 
 /**
- * Runs the `workflow` call `params` of the conversation of `api`, with `PI_SESSION_ID` set to that conversation, so the
- * sessions of a new run go under it. A subagent at its depth limit is a leaf of the children library, which has no
+ * Runs the `workflow` call `params` of the conversation of `api`, with `PI_SESSION_ID` set to that conversation, so it
+ * is the caller and the driver of a new run: the sessions of the run go under it. A subagent at its depth limit is a leaf of the children library, which has no
  * `workflow` tool.
  */
 async function runTool(host: Host, params: WorkflowCall, api: ToolExecutionApi<WorkflowDetails>, context: Context) {
@@ -158,6 +160,7 @@ export default function workflowsEntry(host: Host) {
 		extensions: [workflowExtension(host)],
 		tasks: [scriptTask(host)],
 		catchUp: runsCatchUp(host),
+		requests: [receivedRequest(host)],
 		close: async () => {},
 	};
 }

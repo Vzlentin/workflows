@@ -4,8 +4,8 @@ import { join } from "node:path";
 import type { Client } from "@vzlentin/harness/client";
 import { resolveHost } from "@vzlentin/harness/hosts";
 import {
+	callerOf,
 	drivenInput,
-	driverOf,
 	newRunId,
 	parse,
 	postsTo,
@@ -33,22 +33,23 @@ export async function start(
 	await mkdir(directory, { recursive: true });
 	// A run directory whose host file names no task is an unstarted run, which `list` shows and `sweep` removes.
 	await writeHost(directory, host);
-	const driver = driverOf(process.env, host);
+	const caller = callerOf(process.env, host);
 	let client: Client | undefined;
 	let input: ScriptInput | undefined;
+	let task: number;
 	let sent = false;
 
 	try {
 		const prepared = await prepare(parsed, { id, directory, cwd: terminal.cwd });
 		// The `workflow` tool of a conversation of the host drives the run, so the run's sessions go under it.
-		// A run started in the background posts its outcome to its driver when it ends.
-		input = drivenInput(prepared, driver, background);
+		// A run started in the background delivers its outcome to its caller when it ends.
+		input = drivenInput(prepared, caller, background);
 		terminal.interrupt.throwIfAborted();
 		terminal.following(true);
 		client = await connectTo(terminal, host, true);
 		terminal.interrupt.throwIfAborted();
 		sent = true;
-		await startTask(client, host, input, key);
+		task = (await startTask(client, host, input, key)).id;
 	} catch (error) {
 		client?.close();
 		terminal.following(false);
@@ -60,7 +61,7 @@ export async function start(
 				{ id, host, key, input, error },
 				terminal,
 				json,
-				background && { posts: postsTo(input, driver) },
+				background && { posts: postsTo(input, caller) },
 			);
 		}
 
@@ -75,10 +76,10 @@ export async function start(
 	terminal.stdout(`run ${id}`);
 
 	return followAnswering(
-		{ id, host, key, input, client, from: 0 },
+		{ id, host, key, task, input, client, from: 0 },
 		terminal,
 		json,
-		background && { posts: postsTo(input, driver) },
+		background && { posts: postsTo(input, caller) },
 	);
 }
 
@@ -94,10 +95,11 @@ async function startAgain(
 ): Promise<number> {
 	const { id, host, key, input, error } = run;
 	let client: Client | undefined;
+	let task: number;
 
 	try {
 		client = await connectTo(terminal, host, true);
-		await startTask(client, host, input, key);
+		task = (await startTask(client, host, input, key)).id;
 	} catch {
 		client?.close();
 		const message = error instanceof Error ? error.message : String(error);
@@ -107,5 +109,5 @@ async function startAgain(
 	terminal.following(true);
 	terminal.stdout(`run ${id}`);
 
-	return followAnswering({ id, host, key, input, client, from: 0 }, terminal, json, background);
+	return followAnswering({ id, host, key, task, input, client, from: 0 }, terminal, json, background);
 }

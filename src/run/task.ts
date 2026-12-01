@@ -1,52 +1,32 @@
 /**
- * The task of every script run: its one phase, which runs the script, its outcome, the message that a background run
- * posts, and its abort.
+ * The task of every script run: its one phase, which runs the script, its outcome, the delivery of its outcome to the
+ * caller of a background run through the push of the harness host, and its abort.
  */
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
-import { type ConversationHandle, type ConversationId, defineTask, type RunningTask } from "@earendil-works/pi-durable";
+import { defineTask, type RunningTask } from "@earendil-works/pi-durable";
 import { Value } from "typebox/value";
 import { SWEEP_MARKER, posts, type ScriptInput } from "../launch/input.ts";
 import { branchOf, ensureWorktree, mainCheckout, type Renamed, renameBranch } from "../launch/worktree.ts";
 import { outcomeText, waits } from "../tool.ts";
 import { firstTask, outcomeFrom, scanTasks, type TaskEnd } from "./past.ts";
 import { addProgress, type ProgressEvent } from "./progress.ts";
+import { deliveryKey } from "./received.ts";
 import { RESULT_OBJECT } from "./result.ts";
 import { runScript } from "./sandbox.ts";
 import { endSessions } from "./sessions.ts";
 import { type Checkpoint, current, type Host, type Runtime, type ScriptTask, TASK } from "./version.ts";
 
 /**
- * The conversation that the task of the run `input` posts its outcome to, or `undefined` when it does not post: it did
- * not start with `notify`, or it has no driver. A failed lookup is reported, and a closing host rethrows it.
- */
-async function conversationOf(
-	runtime: Runtime,
-	input: ScriptInput,
-	context: Context,
-): Promise<ConversationHandle | undefined> {
-	if (!posts(input)) return undefined;
-
-	try {
-		// SAFETY: a conversation ID is a number, and `driverOf` only gives the number of a host conversation.
-		return await runtime.conversation(Number(input.driver) as ConversationId, context);
-	} catch (error) {
-		if (runtime.signal.aborted) throw error;
-		runtime.report(error);
-
-		return undefined;
-	}
-}
-
-/**
  * Ends the task of the run `input` with `outcome`, in one commit with its end event. When the run started with
- * `notify`, the same commit posts the outcome as a message to the conversation `input.driver`, so an end that does not
- * commit posts nothing. The request ID of the post has the task ID, so a later task of the run posts again. A failed
- * post does not change the outcome of the run, but a closing host rethrows it, so the task stays pending.
+ * `notify`, the same commit delivers the outcome text to that caller through the push of `host`, so an end that does
+ * not commit delivers nothing. The key of the delivery has the task ID, so a later task of the run delivers again. A
+ * failed delivery does not change the outcome of the run, but a closing host rethrows it, so the task stays pending.
  */
 async function end(
+	host: Host,
 	runtime: Runtime,
 	input: ScriptInput,
 	outcome: NonNullable<TaskEnd["outcome"]>,
@@ -60,24 +40,20 @@ async function end(
 			? { kind: "end", run: runId, failed: false, aborted: true, at }
 			: { kind: "end", run: runId, failed: outcome.status === "failed", at };
 
-	const conversation = await conversationOf(runtime, input, context);
-	const ended = outcomeFrom(input, outcome);
-	let unposted: unknown;
+	const text = outcomeText(outcomeFrom(input, outcome));
+	const key = deliveryKey(runId, runtime.taskId);
+	let undelivered: unknown;
 
 	await runtime.commit(async (tx) => {
-		unposted = undefined;
+		undelivered = undefined;
 
-		try {
-			await conversation?.admit(tx, {
-				type: "input",
-				whenBusy: "followUp",
-				content: outcomeText(ended),
-				entry: { kind: "workflows.result", data: { runId, state: ended.state } },
-				requestId: `workflows.result:${runId}/${runtime.taskId}`,
-			});
-		} catch (error) {
-			if (runtime.signal.aborted) throw error;
-			unposted = error;
+		if (posts(input)) {
+			try {
+				await host.deliver(tx, { key, to: input.notify, text });
+			} catch (error) {
+				if (runtime.signal.aborted) throw error;
+				undelivered = error;
+			}
 		}
 
 		await addProgress(tx, root, [event]);
@@ -85,7 +61,7 @@ async function end(
 		return { status: "terminal", outcome };
 	}, context);
 
-	if (unposted !== undefined) runtime.report(unposted);
+	if (undelivered !== undefined) runtime.report(undelivered);
 }
 
 /**
@@ -210,14 +186,14 @@ async function runPhase(
 
 		// A waiting run keeps its sessions for the task that gets the answer.
 		await closeSessions(host, runtime, input, !waits(result), context);
-		await end(runtime, input, { status: "completed", result }, context);
+		await end(host, runtime, input, { status: "completed", result }, context);
 	} catch (error) {
 		// A closing store cancels the phase; it runs again when the run resumes.
 		if (runtime.signal.aborted) throw error;
 		// A thrown phase would end the task as faulted, so the phase commits the failure itself.
 		const message = error instanceof Error ? error.message : String(error);
 		await closeSessions(host, runtime, input, false, context);
-		await end(runtime, input, { status: "failed", error: { message } }, context);
+		await end(host, runtime, input, { status: "failed", error: { message } }, context);
 	}
 }
 
@@ -230,7 +206,7 @@ export function scriptTask(host: Host): ScriptTask {
 		phases: { run: (task, runtime, context) => runPhase(definition, task, runtime, context, host) },
 		abort: async (task, runtime, context) => {
 			await closeSessions(host, runtime, task.input, false, context);
-			await end(runtime, task.input, { status: "aborted" }, context);
+			await end(host, runtime, task.input, { status: "aborted" }, context);
 		},
 	});
 

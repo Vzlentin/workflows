@@ -1,12 +1,17 @@
-/** The harness host, as the command line reaches it: the connection, the task keys, and the host store. */
+/**
+ * The harness host, as the command line reaches it: the connection, the task keys, the host store, and the take-back of
+ * the message of an end that the command read.
+ */
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Client, connect, HostUnreachableError, hostStopped } from "@vzlentin/harness/client";
 import { setEntry } from "@vzlentin/harness/entries";
-import { statePaths, type TaskInfo } from "@vzlentin/harness/protocol";
-import type { ScriptInput } from "../launch/input.ts";
+import { PI_SESSION_ID, statePaths, type TaskInfo } from "@vzlentin/harness/protocol";
+import { Value } from "typebox/value";
+import { postsTo, type ScriptInput } from "../launch/input.ts";
 import type { TaskEnd } from "../run/past.ts";
+import { RECEIVED, RECEIVED_REPLY, type ReceivedRequest } from "../run/received.ts";
 import { TASK } from "../run/version.ts";
 import { ENTRY_NAME } from "../tool.ts";
 import type { Terminal } from "./main.ts";
@@ -41,6 +46,34 @@ export async function connectTo(terminal: Terminal, host: string, start: boolean
 	if (start && connected === undefined) throw new Error(`no harness host for ${host}`);
 
 	return connected;
+}
+
+/**
+ * Takes back from the host `host` the message of the end of the task `task` of the run `input`, when the caller of this
+ * command, its `PI_SESSION_ID`, is the caller `notify` that the task delivers to, and gives whether the host took it. It
+ * starts the host when none runs, so that a waiting message does not come at its next start. A failed request writes
+ * one line on stderr and gives false.
+ */
+export async function takeBack(terminal: Terminal, host: string, input: ScriptInput, task: number): Promise<boolean> {
+	const caller = process.env[PI_SESSION_ID];
+
+	if (caller === undefined || !postsTo(input, caller)) return false;
+	const request: ReceivedRequest = { type: RECEIVED, caller, runId: input.runId, task };
+
+	try {
+		const client = await connectTo(terminal, host, true);
+
+		try {
+			return Value.Parse(RECEIVED_REPLY, await client.requestEntry(request)).taken;
+		} finally {
+			client.close();
+		}
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		terminal.stderr(`workflows: run ${input.runId}: could not take back its message: ${message}`);
+
+		return false;
+	}
 }
 
 /** The folder of the run directories. */

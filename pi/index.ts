@@ -1,7 +1,9 @@
 /**
  * The Pi extension: the `workflow` tool and the `/workflows` command. Each run is a child process of the `workflows`
  * command of `@vzlentin/workflows`, the dependency of this package, so a run started in Pi is a normal run that
- * `workflows resume` also continues. The `.bin` folder that holds its `workflows` command goes last on `PATH`.
+ * `workflows resume` also continues. The `.bin` folder that holds its `workflows` command goes last on `PATH`. The
+ * session is the caller of the runs that it starts in its host, so the result of a background run comes through the
+ * deliveries of the harness host: the extension posts nothing.
  */
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -28,6 +30,9 @@ const WORKFLOWS_PACKAGE = "@vzlentin/workflows";
 
 /** The tool module of the workflows package, `dist/tool.js`, or `src/tool.ts` in the tests. */
 type ToolModule = typeof import("../src/tool.ts");
+
+/** What the extension uses of the hosts module of harness: the host of a directory, as harness resolves it. */
+type Hosts = Pick<typeof import("@vzlentin/harness/hosts"), "resolveHost">;
 
 /** The arguments of a call while it streams, which Pi has not checked yet, so any field can be missing. */
 type PartialCall = Omit<WorkflowCall, "save"> & { save?: Partial<NonNullable<WorkflowCall["save"]>> };
@@ -59,8 +64,8 @@ const STARTED_ENTRY = Type.Object({
 });
 
 /**
- * The entry that the watcher records after it posts the outcome of a background run, or that the tool records after a
- * call that it waited for gave the outcome. `reason` is the last error line of a run that `wait` can never follow, which
+ * The entry that the watcher records after a wait gave the end of a background run, or after a call of the tool gave
+ * it. `reason` is the last error line of a run that `wait` can never follow, which
  * ended with no outcome.
  */
 const ENDED_ENTRY = Type.Object({
@@ -69,7 +74,7 @@ const ENDED_ENTRY = Type.Object({
 	data: Type.Object({ runId: Type.String(), reason: Type.Optional(Type.String()) }),
 });
 
-/** The first wait between two waits of a background run that gave no outcome to post, and the longest one, in ms. */
+/** The first wait between two waits of a background run that gave no end, and the longest one, in ms. */
 const RETRY_MS = 1000;
 const MAX_RETRY_MS = 60_000;
 
@@ -148,8 +153,25 @@ function detailLines(
 	return [...lines, theme.fg("error", `✗ ${tool.summary(outcome)}`)];
 }
 
-/** The `workflow` tool, which runs `command`, and gives `watcher` each run that it started in the background. */
-export function workflowTool(command: readonly string[], watcher: Watcher, tool: ToolModule) {
+/**
+ * The environment of a command of the session of `ctx` in `directory`: Pi's environment, with `PI_SESSION_ID` set to
+ * the session ID, so the session is the caller of the runs of the command, and with `HARNESS_HOST` set to the host of
+ * the directory of the session when it is also the host of `directory`. Otherwise it has no `HARNESS_HOST`, so a run
+ * has no caller and its result comes in no message.
+ */
+function sessionEnv(hosts: Hosts, ctx: ExtensionContext, directory: string): NodeJS.ProcessEnv {
+	const { HARNESS_HOST: _host, ...env } = process.env;
+	const host = hosts.resolveHost(process.env, ctx.cwd);
+	const session = { ...env, PI_SESSION_ID: ctx.sessionManager.getSessionId() };
+
+	return hosts.resolveHost(process.env, directory) === host ? { ...session, HARNESS_HOST: host } : session;
+}
+
+/**
+ * The `workflow` tool, which runs `command` with the environment of `sessionEnv`, and gives `watcher` each run that it
+ * started in the background.
+ */
+export function workflowTool(command: readonly string[], watcher: Watcher, tool: ToolModule, hosts: Hosts) {
 	return {
 		name: tool.TOOL_NAME,
 		label: "Workflow",
@@ -170,9 +192,10 @@ export function workflowTool(command: readonly string[], watcher: Watcher, tool:
 
 			const call: Promise<WorkflowOutcome> = tool
 				.runCli(command, args, directory, {
+					env: sessionEnv(hosts, ctx, directory),
 					stdin: params.script,
 					signal,
-					// The follow of a background run starts at its run line, so a call that is cut after it still posts the result.
+					// The follow of a background run starts at its run line, so a call that is cut after it still shows its step.
 					// Readline gives the lines after this statement, so `call` is set when this runs.
 					run:
 						params.background === true
@@ -192,13 +215,10 @@ export function workflowTool(command: readonly string[], watcher: Watcher, tool:
 			const outcome = await call;
 
 			// The CLI finds a run by its ID from any directory, so the wait runs in the session's, also for a call with `cwd`.
-			// The watcher posts the result of the run, which no host conversation drives. It follows the run since the run
-			// line, so the outcome only fills its workflow and repository.
+			// The watcher follows the run since the run line, so the outcome only fills its workflow and repository.
 			if (outcome.state === "running" && outcome.follow === "started") {
 				const { runId, workflow, repository } = outcome;
 				watcher.described(runId, { workflow, repository });
-
-				return resultOf(tool, { ...outcome, posts: true }, steps.lines);
 			}
 
 			return resultOf(tool, outcome, steps.lines);
@@ -372,10 +392,7 @@ export function workflowsCommand(command: readonly string[], whichMultiplexer: W
 	} satisfies Omit<RegisteredCommand, "name" | "sourceInfo">;
 }
 
-type Api = Pick<
-	ExtensionAPI,
-	"registerTool" | "registerCommand" | "registerMessageRenderer" | "on" | "sendMessage" | "appendEntry"
->;
+type Api = Pick<ExtensionAPI, "registerTool" | "registerCommand" | "on" | "appendEntry">;
 
 /**
  * What the start entry of a background run gives: the directory of the session, and the workflow name and the
@@ -410,23 +427,22 @@ type Followed = {
  */
 type Waited = { readonly code?: number | null; readonly outcome?: WorkflowOutcome; readonly error?: string };
 
-/** Whether the watcher posts `outcome`: the end of a run. */
-function postable(outcome: WorkflowOutcome | undefined): outcome is WorkflowOutcome {
+/** Whether `outcome` is the end of a run. */
+function ended(outcome: WorkflowOutcome | undefined): outcome is WorkflowOutcome {
 	return outcome !== undefined && outcome.state !== "running";
 }
 
 /**
- * Follows the background runs of a session with `workflows wait`, and posts the outcome of each one as a
- * `workflow-result` message that starts a turn. A wait that gives no outcome to post, such as a detached run or a host
- * that stopped, runs again after 1 s, then twice as long each time, up to 60 s, and the widget shows the last line of
- * its error until a progress line comes. A run that `wait` can never follow, which it gives with the exit code
+ * Follows the background runs of a session with `workflows wait`, for the widget, and posts nothing: the result of a
+ * run comes through the deliveries of the harness host. When a wait gives the end of a run, the watcher records the
+ * end entry of the run and stops to follow it. A wait that gives no end, such as a detached run or a host that
+ * stopped, runs again after 1 s, then twice as long each time, up to 60 s, and the widget shows the last line of its
+ * error until a progress line comes. A run that `wait` can never follow, which it gives with the exit code
  * `UNFOLLOWABLE_EXIT`, such as a gone run or a run of another version, gets an end entry with the last line of the
- * error as its reason, and no message. A call of the tool that resumes a
- * followed run in the foreground, or a background call that follows its run since the run line, gives the outcome
- * itself: the watcher posts only when that call gave none. Shutdown
- * sends SIGINT to the waits, which detach and post nothing, and ends the retries. With a UI from `session_start`, the
- * widget `workflows` below the editor shows a dim `workflows` header and the step of each followed run, and draws no
- * line when no run is followed.
+ * error as its reason. A call of the tool that resumes a followed run in the foreground, or a background call that
+ * follows its run since the run line, records the end entry itself when it gives the end. Shutdown sends SIGINT to the
+ * waits, which detach, and ends the retries. With a UI from `session_start`, the widget `workflows` below the editor
+ * shows a dim `workflows` header and the step of each followed run, and draws no line when no run is followed.
  */
 class Watcher {
 	readonly #pi: Api;
@@ -505,8 +521,7 @@ class Watcher {
 
 	/**
 	 * Takes the call `call` of the tool that resumes the run `runId`, or that started it in the background. When the run
-	 * is followed and the call gives its outcome, the call ends the run here: it records the end entry, and the watcher
-	 * posts nothing.
+	 * is followed and the call gives its end, the call ends the run here: it records the end entry.
 	 */
 	foreground(runId: string, call: Promise<WorkflowOutcome>): void {
 		const run = this.#watched.get(runId);
@@ -515,7 +530,7 @@ class Watcher {
 
 		run.foreground = call.then(
 			(outcome) => {
-				if (postable(outcome)) this.#end(run);
+				if (ended(outcome)) this.#end(run);
 			},
 			() => {},
 		);
@@ -541,7 +556,7 @@ class Watcher {
 
 		this.#watched.set(runId, run);
 		this.#draw();
-		this.#post(run)
+		this.#follow(run)
 			.catch(() => {})
 			.finally(() => {
 				this.#watched.delete(runId);
@@ -600,8 +615,8 @@ class Watcher {
 		);
 	}
 
-	/** Waits for `run` until it ends or the watcher stops, and posts its outcome. */
-	async #post(run: Followed): Promise<void> {
+	/** Waits for `run` until it ends or the watcher stops, and then records its end entry. */
+	async #follow(run: Followed): Promise<void> {
 		const { signal } = this.#controller;
 		const retry = AbortSignal.any([signal, run.done.signal]);
 
@@ -611,8 +626,8 @@ class Watcher {
 
 			if (retry.aborted) return;
 
-			if (postable(outcome)) {
-				this.#send(run, outcome);
+			if (ended(outcome)) {
+				this.#end(run);
 
 				return;
 			}
@@ -662,40 +677,25 @@ class Watcher {
 			return { code: output.code, error: error instanceof Error ? error.message : String(error) };
 		}
 	}
-
-	/** Posts `outcome` of `run` as a message that starts a turn, and records its end entry. */
-	#send(run: Followed, outcome: WorkflowOutcome): void {
-		const details: WorkflowDetails = { steps: run.steps.lines, outcome };
-		this.#pi.sendMessage(
-			{
-				customType: "workflow-result",
-				content: [{ type: "text", text: this.#tool.outcomeText(outcome) }],
-				display: true,
-				details,
-			},
-			{ triggerTurn: true, deliverAs: "followUp" },
-		);
-		// a crash between the post and the end entry posts again at the next start; accepted, the window is one sync call
-		this.#end(run);
-	}
 }
 
 /**
- * Registers the tool, the command, the watcher and the renderer that run `local.command` with the tool module
- * `local.tool` and `local.whichMultiplexer`. Without `local`, they run `dist/cli.js` of the workflows package that this
- * extension resolves, with the Node of Pi, its `dist/tool.js` and the `whichMultiplexer` of its harness, and the harness
- * host loads the entry of that package.
+ * Registers the tool, the command and the watcher that run `local.command` with the tool module `local.tool`, the
+ * hosts of `local.hosts` and `local.whichMultiplexer`. Without `local`, they run `dist/cli.js` of the workflows package
+ * that this extension resolves, with the Node of Pi, its `dist/tool.js`, and the hosts module and `whichMultiplexer` of
+ * its harness, and the harness host loads the entry of that package.
  */
 export default async function workflows(
 	pi: Api,
 	local?: {
 		readonly command: readonly string[];
 		readonly tool: ToolModule;
+		readonly hosts: Hosts;
 		readonly whichMultiplexer: WhichMultiplexer;
 	},
 ): Promise<void> {
 	if (local !== undefined) {
-		register(pi, local.command, local.tool, local.whichMultiplexer);
+		register(pi, local.command, local.tool, local.hosts, local.whichMultiplexer);
 
 		return;
 	}
@@ -707,7 +707,7 @@ export default async function workflows(
 	await setWorkflowsEntry(folder, tool);
 	const command = [process.execPath, join(folder, "dist", "cli.js")];
 	const { whichMultiplexer } = await harnessModule(folder, "multiplexer");
-	register(pi, command, tool, whichMultiplexer);
+	register(pi, command, tool, await harnessModule(folder, "hosts"), whichMultiplexer);
 }
 
 /**
@@ -738,6 +738,7 @@ async function setWorkflowsEntry(folder: string, tool: ToolModule): Promise<void
 /** The harness modules that the extension loads from the harness of the workflows package. */
 type HarnessModules = {
 	readonly entries: typeof import("@vzlentin/harness/entries");
+	readonly hosts: typeof import("@vzlentin/harness/hosts");
 	readonly multiplexer: typeof import("@vzlentin/harness/multiplexer");
 };
 
@@ -756,24 +757,16 @@ async function loadTool(folder: string): Promise<ToolModule> {
 	return import(pathToFileURL(join(folder, "dist", "tool.js")).href);
 }
 
-function register(pi: Api, command: readonly string[], tool: ToolModule, whichMultiplexer: WhichMultiplexer): void {
+function register(
+	pi: Api,
+	command: readonly string[],
+	tool: ToolModule,
+	hosts: Hosts,
+	whichMultiplexer: WhichMultiplexer,
+): void {
 	const watcher = new Watcher(pi, command, tool);
-	const details = detailsOf(tool);
-	pi.registerTool(workflowTool(command, watcher, tool));
+	pi.registerTool(workflowTool(command, watcher, tool, hosts));
 	pi.registerCommand("workflows", workflowsCommand(command, whichMultiplexer, tool));
 	pi.on("session_start", (_event, ctx) => watcher.resume(ctx));
 	pi.on("session_shutdown", () => watcher.stop());
-	pi.registerMessageRenderer("workflow-result", (message, _options, theme) => {
-		if (Value.Check(details, message.details)) {
-			return new Text(detailLines(tool, message.details.steps, message.details.outcome, theme).join("\n"), 0, 0);
-		}
-
-		const { content } = message;
-
-		const text = Value.Check(Type.String(), content)
-			? content
-			: content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
-
-		return new Text(text, 0, 0);
-	});
 }

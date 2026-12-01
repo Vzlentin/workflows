@@ -72,8 +72,9 @@ Each arg becomes a flag of `workflows <name>`. Give only the args that the user 
   commit messages of the change.
 - thermoloop commits its fixes on the branch of the change. When the user asks for a review only, use judge.
 - `background: true` starts the run and returns at once with `state: "running"` and `follow: "started"`. With
-  `posts: true`, the outcome comes later as a message in this conversation, which drives the run. Use it for a campaign, or when the user wants to go on with other work. Without it,
-  the call waits until the run ends.
+  `posts: true`, the outcome comes later as a message of the harness host in this conversation. Use it for a campaign, or when the user wants to go on with other work. Without it,
+  the call waits until the run ends. When you read the end of your run with `resume`, `wait`, `show` or `stop`, its
+  message does not come.
 
 ### Models
 
@@ -150,8 +151,8 @@ commit).
 ## Follow a run
 
 - `{ resume: "<runId>" }` follows a run that goes on, or continues one that ended without a result. Add `background:
-  true` to return at once. A background resume moves the run to this conversation: the outcome of the new task
-  comes here as a message.
+  true` to return at once. A background resume moves the run to this conversation: when `posts` is true, the outcome
+  of the new task comes here as a message of the harness host.
 - `workflows list` gives the runs of this host, newest first, with their state and result, such as `done, result
   shipped exit 0`. A run in the state `earlier-version` or `later-version` was saved by another version of
   workflows, and cannot resume. `workflows list --json` also gives the `question` of a waiting run, its `branch`,

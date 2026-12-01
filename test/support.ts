@@ -475,7 +475,7 @@ const KINDS: readonly (readonly [string, Kind])[] = [
 	["Compare two diffs of one work item", "select"],
 	["Distil the lessons", "harvest"],
 	["Script", "script"],
-	// The outcome that a background run posts to the conversation of its `workflow` call.
+	// The outcome that the host delivers to the conversation of a background run of its `workflow` call.
 	["run ", "result"],
 ];
 
@@ -805,6 +805,13 @@ export class FakeModel {
 
 				if (workflow !== undefined) {
 					return fauxAssistantMessage(fauxToolCall("workflow", JSON.parse(workflow)), { stopReason: "toolUse" });
+				}
+
+				// `Script bash: <command>` runs <command> with the `bash` tool, in the shell of the conversation.
+				const bash = /^Script bash: (.*)$/s.exec(prompt)?.[1];
+
+				if (bash !== undefined) {
+					return fauxAssistantMessage(fauxToolCall("bash", { command: bash }), { stopReason: "toolUse" });
 				}
 
 				// `respond` and a tool call in one message: the tool result then gets a text reply that ends the turn.
@@ -1146,7 +1153,7 @@ export function escAgent(host = "main"): Promise<void> {
 	return send({ type: "abort", handle: AGENT_HANDLE }, host);
 }
 
-/** A result of the `workflow` tool in a transcript: its text, its details, and whether it is an error. */
+/** A result of a tool in a transcript: its text, its details, and whether it is an error. */
 export type WorkflowResult = { readonly text: string; readonly details: unknown; readonly isError: boolean };
 
 /** The entries in the transcripts of the store of `host`, in entry order of each conversation. */
@@ -1168,11 +1175,11 @@ async function entriesOf(host: string): Promise<EntryRecord[]> {
 	}
 }
 
-/** The results of the `workflow` tool in the transcripts of the store of `host`, in entry order of each conversation. */
-export async function workflowResults(host = "main"): Promise<WorkflowResult[]> {
+/** The results of the tool `tool` in the transcripts of the store of `host`, in entry order of each conversation. */
+export async function workflowResults(host = "main", tool = "workflow"): Promise<WorkflowResult[]> {
 	return (await entriesOf(host)).flatMap((entry) =>
 		(entry.model ?? []).flatMap((message) =>
-			message.role === "toolResult" && message.toolName === "workflow"
+			message.role === "toolResult" && message.toolName === tool
 				? [{ text: textOf(message), details: message.details, isError: message.isError }]
 				: [],
 		),
@@ -1208,16 +1215,42 @@ export async function conversationDocument(kind: string, prompt: RegExp): Promis
 /** The `harness.overlay` state of the first conversation of the `main` store with a user message that matches `prompt`. */
 export const overlayOf = (prompt: RegExp) => conversationDocument("harness.overlay", prompt);
 
-/** A run outcome that a background run posted as a message: its text, its data, and the conversation it went to. */
-export type PostedResult = { readonly text: string; readonly data: unknown; readonly conversation: number };
+/** A run outcome that the host delivered to a conversation as input: its text, and the conversation it went to. */
+export type PostedResult = { readonly text: string; readonly conversation: number };
 
-/** The `workflows.result` entries in the transcripts of the store of `host`. */
+/**
+ * The inputs of the deliveries of workflows in the store of `host`, one for each delivery, in submission order of each
+ * conversation: the submissions whose request ID has a part `delivery:<run-id>/<task-id>`. An input of several parts
+ * has their texts joined by a blank line, and their request IDs joined by a space.
+ */
 export async function postedResults(host = "main"): Promise<PostedResult[]> {
-	return (await entriesOf(host)).flatMap((entry) =>
-		entry.kind === "workflows.result"
-			? [{ text: (entry.model ?? []).map(textOf).join("\n"), data: entry.data, conversation: entry.conversationId }]
-			: [],
-	);
+	const entries = new Map((await entriesOf(host)).map((entry) => [entry.id, entry]));
+	const storage = await openNodeSqliteStorage(storeOf(host));
+
+	try {
+		const found: PostedResult[] = [];
+		const { items } = await storage.scanConversations({}, 256, undefined, BACKGROUND_CONTEXT);
+
+		for (const { id } of items) {
+			const query = { conversationId: id, order: "ascending" } as const;
+
+			for (const submission of (await storage.scanSubmissions(query, 1024, undefined, BACKGROUND_CONTEXT)).items) {
+				const parts = (submission.requestId ?? "").split(" ").filter((part) => /^delivery:\S+\/\d+$/.test(part));
+				const entry = submission.entry === undefined ? undefined : entries.get(submission.entry);
+
+				if (parts.length === 0 || entry === undefined) continue;
+				const text = (entry.model ?? []).map(textOf).join("\n");
+				const texts = parts.length === 1 ? [text] : text.split("\n\n");
+
+				if (texts.length !== parts.length) throw new Error(`cannot split the input of ${parts.join(" ")}: ${text}`);
+				found.push(...texts.map((one) => ({ text: one, conversation: id })));
+			}
+		}
+
+		return found;
+	} finally {
+		await storage.close(BACKGROUND_CONTEXT);
+	}
 }
 
 /** A catch-up entry of the host agent: its text and its data. */
@@ -1256,10 +1289,10 @@ export async function catchUpsAtLeast(count: number, host = "main"): Promise<Cat
 	}
 }
 
-/** Waits until the store of `host` has more than `count` results of the `workflow` tool, and gives the next one. */
-export async function nextResult(count: number, host = "main"): Promise<WorkflowResult> {
+/** Waits until the store of `host` has more than `count` results of the tool `tool`, and gives the next one. */
+export async function nextResult(count: number, host = "main", tool = "workflow"): Promise<WorkflowResult> {
 	for (;;) {
-		const results = await workflowResults(host);
+		const results = await workflowResults(host, tool);
 		const next = results[count];
 
 		if (next !== undefined) return next;
