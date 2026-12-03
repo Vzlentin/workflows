@@ -1636,17 +1636,18 @@ Ctrl+C detaches `wait` at once: it prints the `detached` line, or the `detached`
 on in the host. A second Ctrl+C exits and never stops the run. Bad usage prints `usage: workflows wait <run-id>
 [--json]` and exits 2.
 
-## hc and herdr-app
+## Multiplexers
 
-`workflows` binds no key and opens no hc terminal. It gives the facts and one picker, and harness opens the agent. A
-key or a shell composes the commands, such as one that picks a run, then one of its agents, and opens the agent in a
-new herdr-app pane to the right:
+`workflows` binds no key and opens no terminal. It gives the facts and one picker, and harness opens the agent. A key
+or a shell composes the commands, such as one that picks a run, then one of its agents, and opens the agent in a new
+pane of the multiplexer:
 
 ```sh
 c=$(workflows show --pick) && harness attach --conversation "$c" --side
 ```
 
-`attach --side` opens Pi in a herdr-app pane when `HC_TERMINAL_ID` is set: see [Attach](#attach).
+`attach --side` opens Pi in a pane of the multiplexer that harness knows from the environment (`MULTIPLEXER`, Rex
+or hc), and fails when it knows none: see [Attach](#attach).
 
 ## JSON output
 
@@ -2117,8 +2118,9 @@ workflows attach <run-id> [--conversation <id>] [--side]
 - It runs `harness --host <host> attach --conversation <id>`, with `--side` when given, with the harness CLI of
   this install, in this terminal, and exits with its code. A child that a signal ends exits 1. Harness owns the open:
   it starts the host of the run when none runs, checks the conversation before Pi starts, and runs Pi in
-  this terminal. With `--side` in an hc terminal (`HC_TERMINAL_ID` is set), it opens Pi in a new herdr-app pane to the
-  right of this terminal instead, and exits 0. See the harness spec, Open in Pi.
+  this terminal. With `--side`, it opens Pi in a new pane beside this terminal instead, with the multiplexer that
+  harness knows from the environment (`MULTIPLEXER`, Rex or hc), and exits 0. With no known multiplexer, harness fails
+  and the command exits 1. See the harness spec, Open in Pi.
 
 A run with no session prints `workflows: run <run-id> has no session`. A conversation that is not a session of the run prints
 `workflows: run <run-id> has no session with conversation <id>`. A run of another version has no session. These exit
@@ -2369,8 +2371,8 @@ When Pi loads the extension, it resolves `@vzlentin/workflows/package.json` from
 3. It sets the entry `workflows` in harness's `entries.json` to `dist/entry.js` of that package, with the harness that
    the package imports, so a host that the tool starts loads the entry of the same install. Then it registers the tool
    with the module of step 2.
-4. It loads `inHerdr` of `@vzlentin/harness/herdr`, with the harness that the package imports, for the `/workflows`
-   command. Another copy of harness in the install, such as an older one of pi-agents, may check another variable.
+4. It loads `whichMultiplexer` of `@vzlentin/harness/multiplexer`, with the harness that the package imports, for the
+   `/workflows` command. Another copy of harness in the install, such as an older one of pi-agents, may not have it.
 
 When `@vzlentin/workflows` does not resolve, the load fails and Pi reports the error. In a checkout, `pi/` resolves the
 checkout through the link `pi/node_modules/@vzlentin/workflows`, see the README.
@@ -2552,9 +2554,9 @@ model has no `  <model>`. When the line of an
 agent is the same as the line of an agent above it, it ends with `  #<conversation>`, so each line is distinct.
 
 Escape on either list ends the command. A chosen agent runs `workflows attach <run-id> --conversation <id> --side`
-when Pi runs in an hc terminal, as `inHerdr` of the harness of the workflows package tells from `HC_TERMINAL_ID`, which
-opens the agent in a herdr-app pane to the right. Outside an hc terminal, `--side` would run Pi in place, under Pi, so
-the command notifies `Run in another terminal: workflows attach <run-id> --conversation <id>` instead. When the
+when Pi runs in a multiplexer, as `whichMultiplexer` of the harness of the workflows package tells from the
+environment, which opens the agent in a pane of that multiplexer. Outside a multiplexer, `attach --side` fails, so the
+command notifies `Run in another terminal: workflows attach <run-id> --conversation <id>` instead. When the
 attach fails, it notifies the error `<stderr>. Run in another terminal: workflows attach <run-id> --conversation <id>`.
 
 ## Run directory

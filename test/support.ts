@@ -324,8 +324,10 @@ exit 0
 
 	for (const name of [
 		"HARNESS_HOST",
-		// This would make `attach` open herdr-app.
+		// A multiplexer variable makes `attach --side` open a pane.
 		"HC_TERMINAL_ID",
+		"REX_BLOCK",
+		"MULTIPLEXER",
 		"PI_SESSION_ID",
 		"PI_PROVIDER",
 		"PI_MODEL",

@@ -50,6 +50,9 @@ npm install -g @vzlentin/workflows
 
 Use one of the two. With both, you get two copies. When their versions differ, a client refuses the host of the other.
 
+On `main`, `package.json` can pin harness to a Git commit: see
+[Build the stack from main](https://github.com/Vzlentin/harness#build-the-stack-from-main).
+
 ### Update and remove
 
 ```sh

@@ -19,7 +19,7 @@ import type {
 import { DefaultPackageManager, loadSkills, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { Component, TUI } from "@earendil-works/pi-tui";
 import { entriesPath } from "@vzlentin/harness/entries";
-import { inHerdr } from "@vzlentin/harness/herdr";
+import { whichMultiplexer } from "@vzlentin/harness/multiplexer";
 import type { TSchema } from "typebox";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import extension, { type workflowTool } from "../pi/index.ts";
@@ -249,7 +249,7 @@ function fakePi(entries: CustomEntry[] = [], command = ["/bin/sh", join(root, "w
 		},
 	};
 
-	void extension(pi, { command, tool: toolModule, inHerdr });
+	void extension(pi, { command, tool: toolModule, whichMultiplexer });
 
 	/** Fires `event` with a context in `root` whose session has `entries`, with `ui` when given. */
 	const fire = async (event: string, ui?: ExtensionUIContext, hasUI = ui !== undefined) => {
@@ -1193,17 +1193,23 @@ describe("the /workflows command", () => {
 		return fake;
 	};
 
-	/** Runs `body` with `HC_TERMINAL_ID` set to `id`, or unset when `id` is undefined, and restores it after. */
-	const inTerminal = async (id: string | undefined, body: () => Promise<void>) => {
-		const saved = process.env.HC_TERMINAL_ID;
+	/** The environment variables that tell the multiplexer that a process runs in. */
+	const multiplexers = ["HC_TERMINAL_ID", "REX_BLOCK", "MULTIPLEXER"] as const;
+
+	/** Runs `body` with only the multiplexer variables of `env` set, and restores the variables after. */
+	const inTerminal = async (env: Partial<Record<(typeof multiplexers)[number], string>>, body: () => Promise<void>) => {
+		const saved = multiplexers.map((variable) => [variable, process.env[variable]] as const);
 
 		try {
-			if (id === undefined) delete process.env.HC_TERMINAL_ID;
-			else process.env.HC_TERMINAL_ID = id;
+			for (const variable of multiplexers) delete process.env[variable];
+
+			Object.assign(process.env, env);
 			await body();
 		} finally {
-			if (saved === undefined) delete process.env.HC_TERMINAL_ID;
-			else process.env.HC_TERMINAL_ID = saved;
+			for (const [variable, old] of saved) {
+				if (old === undefined) delete process.env[variable];
+				else process.env[variable] = old;
+			}
 		}
 	};
 
@@ -1222,21 +1228,32 @@ describe("the /workflows command", () => {
 		expect([await commands(), fake.notes]).toEqual([["list --json", `show ${good} --agents --json`], []]);
 	});
 
-	it("attaches to the picked agent in a herdr-app pane to the right, or gives the command", async () => {
-		await inTerminal("t3", async () => {
+	it("attaches to the picked agent in a pane of the multiplexer, or gives the command", async () => {
+		await inTerminal({ HC_TERMINAL_ID: "t3" }, async () => {
 			expect((await picked(0, 4)).notes).toEqual([]);
 			expect((await picked(0, 3)).notes).toEqual([]);
-			expect((await commands()).filter((line) => line.startsWith("attach"))).toEqual([
-				`attach ${good} --conversation 4 --side`,
-				`attach ${good} --conversation 5 --side`,
-			]);
 		});
 
-		await inTerminal(undefined, async () => {
+		await inTerminal({ REX_BLOCK: "b1" }, async () => {
+			expect((await picked(0, 2)).notes).toEqual([]);
+		});
+
+		await inTerminal({ MULTIPLEXER: "rex" }, async () => {
+			expect((await picked(0, 1)).notes).toEqual([]);
+		});
+
+		expect((await commands()).filter((line) => line.startsWith("attach"))).toEqual([
+			`attach ${good} --conversation 4 --side`,
+			`attach ${good} --conversation 5 --side`,
+			`attach ${good} --conversation 3 --side`,
+			`attach ${good} --conversation 2 --side`,
+		]);
+
+		await inTerminal({}, async () => {
 			expect((await picked(0, 1)).notes).toEqual([
 				[`Run in another terminal: workflows attach ${good} --conversation 2`, "info"],
 			]);
-			expect((await commands()).filter((line) => line.startsWith("attach"))).toHaveLength(2);
+			expect((await commands()).filter((line) => line.startsWith("attach"))).toHaveLength(4);
 		});
 	});
 
@@ -1261,7 +1278,7 @@ describe("the /workflows command", () => {
 		await writeFile(join(root, "runs.json"), JSON.stringify([runs[1]]));
 		await writeFile(join(root, "show.json"), JSON.stringify({ ...shown, runId: bad }));
 
-		await inTerminal("t3", async () => {
+		await inTerminal({ HC_TERMINAL_ID: "t3" }, async () => {
 			expect((await picked(0, 2)).notes).toEqual([
 				[
 					`workflows: run ${bad} has no session. Run in another terminal: workflows attach ${bad} --conversation 3`,

@@ -223,8 +223,8 @@ export function workflowTool(command: readonly string[], watcher: Watcher, tool:
 	} satisfies ToolDefinition<ToolModule["PARAMETERS"], WorkflowDetails>;
 }
 
-/** Whether a process with the environment `env` runs in an hc terminal, as `inHerdr` of harness tells. */
-type InHerdr = (typeof import("@vzlentin/harness/herdr"))["inHerdr"];
+/** The multiplexer that a process with the environment `env` runs in, as `whichMultiplexer` of harness tells. */
+type WhichMultiplexer = (typeof import("@vzlentin/harness/multiplexer"))["whichMultiplexer"];
 
 /** The stdout line of `workflows list --json`, as far as the `/workflows` command reads it. */
 const LISTED = Type.Array(
@@ -300,13 +300,13 @@ async function pick<T>(ui: ExtensionUIContext, title: string, options: Map<strin
 /**
  * The `/workflows` command: it lists the runs of the host with `workflows list --json`, lets the user pick a run,
  * then one of its agents from `workflows show --agents --json`, and opens that agent with `workflows attach
- * --conversation --side` in a herdr-app pane to the right when `inHerdr` says that Pi runs in an hc terminal, or says
- * how to attach from another terminal.
+ * --conversation --side` in a pane of the multiplexer when `whichMultiplexer` says that Pi runs in one, or says how to
+ * attach from another terminal.
  */
-export function workflowsCommand(command: readonly string[], inHerdr: InHerdr, tool: ToolModule) {
+export function workflowsCommand(command: readonly string[], whichMultiplexer: WhichMultiplexer, tool: ToolModule) {
 	return {
 		description:
-			"Pick a workflow run of this host, then one of its agents, and attach to it in a herdr-app pane to the right",
+			"Pick a workflow run of this host, then one of its agents, and attach to it in a pane of the multiplexer",
 		handler: async (_args: string, ctx: ExtensionCommandContext) => {
 			const listed = await tool.runCli(command, ["list", "--json"], ctx.cwd);
 			const runs = listed.code === 0 ? JSON.parse(listed.stdout.join("\n")) : undefined;
@@ -358,8 +358,8 @@ export function workflowsCommand(command: readonly string[], inHerdr: InHerdr, t
 			const attach = ["attach", runId, "--conversation", String(conversation)];
 			const hint = `Run in another terminal: workflows ${attach.join(" ")}`;
 
-			// `workflows attach --side` opens a herdr-app pane only in an hc terminal, and else runs Pi in place.
-			if (!inHerdr(process.env)) {
+			// `workflows attach --side` opens a pane only in a multiplexer, and else fails.
+			if (whichMultiplexer(process.env) === undefined) {
 				ctx.ui.notify(hint, "info");
 
 				return;
@@ -682,16 +682,20 @@ class Watcher {
 
 /**
  * Registers the tool, the command, the watcher and the renderer that run `local.command` with the tool module
- * `local.tool` and `local.inHerdr`. Without `local`, they run `dist/cli.js` of the workflows package that this extension
- * resolves, with the Node of Pi, its `dist/tool.js` and the `inHerdr` of its harness, and the harness host loads the
- * entry of that package.
+ * `local.tool` and `local.whichMultiplexer`. Without `local`, they run `dist/cli.js` of the workflows package that this
+ * extension resolves, with the Node of Pi, its `dist/tool.js` and the `whichMultiplexer` of its harness, and the harness
+ * host loads the entry of that package.
  */
 export default async function workflows(
 	pi: Api,
-	local?: { readonly command: readonly string[]; readonly tool: ToolModule; readonly inHerdr: InHerdr },
+	local?: {
+		readonly command: readonly string[];
+		readonly tool: ToolModule;
+		readonly whichMultiplexer: WhichMultiplexer;
+	},
 ): Promise<void> {
 	if (local !== undefined) {
-		register(pi, local.command, local.tool, local.inHerdr);
+		register(pi, local.command, local.tool, local.whichMultiplexer);
 
 		return;
 	}
@@ -702,8 +706,8 @@ export default async function workflows(
 	const tool = await loadTool(folder);
 	await setWorkflowsEntry(folder, tool);
 	const command = [process.execPath, join(folder, "dist", "cli.js")];
-	const { inHerdr } = await harnessModule(folder, "herdr");
-	register(pi, command, tool, inHerdr);
+	const { whichMultiplexer } = await harnessModule(folder, "multiplexer");
+	register(pi, command, tool, whichMultiplexer);
 }
 
 /**
@@ -734,7 +738,7 @@ async function setWorkflowsEntry(folder: string, tool: ToolModule): Promise<void
 /** The harness modules that the extension loads from the harness of the workflows package. */
 type HarnessModules = {
 	readonly entries: typeof import("@vzlentin/harness/entries");
-	readonly herdr: typeof import("@vzlentin/harness/herdr");
+	readonly multiplexer: typeof import("@vzlentin/harness/multiplexer");
 };
 
 /**
@@ -752,11 +756,11 @@ async function loadTool(folder: string): Promise<ToolModule> {
 	return import(pathToFileURL(join(folder, "dist", "tool.js")).href);
 }
 
-function register(pi: Api, command: readonly string[], tool: ToolModule, inHerdr: InHerdr): void {
+function register(pi: Api, command: readonly string[], tool: ToolModule, whichMultiplexer: WhichMultiplexer): void {
 	const watcher = new Watcher(pi, command, tool);
 	const details = detailsOf(tool);
 	pi.registerTool(workflowTool(command, watcher, tool));
-	pi.registerCommand("workflows", workflowsCommand(command, inHerdr, tool));
+	pi.registerCommand("workflows", workflowsCommand(command, whichMultiplexer, tool));
 	pi.on("session_start", (_event, ctx) => watcher.resume(ctx));
 	pi.on("session_shutdown", () => watcher.stop());
 	pi.registerMessageRenderer("workflow-result", (message, _options, theme) => {
