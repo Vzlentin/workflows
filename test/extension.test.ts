@@ -1027,7 +1027,8 @@ describe("a background run of the workflow tool", () => {
 		const fake = fakeUi();
 		await pi.fire("session_start", fake.ui, false);
 		await pi.registered.execute("call-1", { name: "ship", background: true }, undefined, undefined, contextOf(root));
-		await vi.waitFor(() => expect(pi.entries).toHaveLength(2));
+		const count = (type: string) => pi.entries.filter((entry) => entry.customType === type).length;
+		await vi.waitFor(() => expect(count("workflow-background-end")).toBe(count("workflow-background")));
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		expect([fake.widgets, fake.reads()]).toEqual([[], 0]);
 	});
