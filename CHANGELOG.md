@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.8.0](https://github.com/Vzlentin/workflows/compare/v0.7.0...v0.8.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* deliver the results of runs through the harness host
+
+### Features
+
+* rebase a branch that is behind main in workflows land ([4107e36](https://github.com/Vzlentin/workflows/commit/4107e365d8a4948eb4a543782438c6a2fc0fcded))
+* run a run that serves a work item in the repository of the item ([c0fc21f](https://github.com/Vzlentin/workflows/commit/c0fc21f35b818d831f0e7d6770b215eda3935613))
+
+
+### Bug Fixes
+
+* deliver the results of runs through the harness host ([d56859a](https://github.com/Vzlentin/workflows/commit/d56859af7f2316e5c3a3ab155eb79208ae3f51af))
+* write the run ID of each lesson evidence in the script ([89a333d](https://github.com/Vzlentin/workflows/commit/89a333daf78c3234ef39b2119ab63d9b8e39007a))
+
 ## [0.7.0](https://github.com/Vzlentin/workflows/compare/v0.6.1...v0.7.0) (2026-11-30)
 
 
