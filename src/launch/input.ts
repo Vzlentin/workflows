@@ -220,7 +220,8 @@ export async function readHost(runDir: string): Promise<string> {
 	return (await readFile(hostFile(runDir), "utf8")).trim();
 }
 
-export const USAGE = "workflows <workflow | file.js | -> [<text>] [--<arg> <value>]...";
+export const USAGE =
+	"workflows <workflow | file.js | -> [<text>] [--<arg> <value>]... [--serves <label>, such as item:<id>, which gives the --repo]";
 
 /** The checked arguments of `workflows <wf> ...`; throws `UsageError` or `Error` before a run directory exists. */
 export async function parse([word = "", ...argv]: readonly string[], io: Io): Promise<Args> {

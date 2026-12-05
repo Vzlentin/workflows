@@ -17,6 +17,7 @@ import { taskKey } from "../../run/past.ts";
 import type { Background } from "../follow.ts";
 import { connectTo, Refused, runsDirectory, startTask } from "../host.ts";
 import type { Terminal } from "../main.ts";
+import { itemRepository, servedItem } from "../repository.ts";
 import { followAnswering } from "./resume.ts";
 
 export async function start(
@@ -40,13 +41,23 @@ export async function start(
 	let sent = false;
 
 	try {
-		const prepared = await prepare(parsed, { id, directory, cwd: terminal.cwd });
+		const item = servedItem(parsed.labels, parsed.meta.placement);
+		let repo = parsed.repo;
+
+		if (item !== undefined) {
+			// A run that serves an item lands in the repository of the item, which the host gives before anything is prepared.
+			terminal.following(true);
+			client = await connectTo(terminal, host, true);
+			repo = await itemRepository(client, item, parsed.repo, terminal.cwd);
+		}
+
+		const prepared = await prepare({ ...parsed, repo }, { id, directory, cwd: terminal.cwd });
 		// The `workflow` tool of a conversation of the host drives the run, so the run's sessions go under it.
 		// A run started in the background delivers its outcome to its caller when it ends.
 		input = drivenInput(prepared, caller, background);
 		terminal.interrupt.throwIfAborted();
 		terminal.following(true);
-		client = await connectTo(terminal, host, true);
+		client ??= await connectTo(terminal, host, true);
 		terminal.interrupt.throwIfAborted();
 		sent = true;
 		task = (await startTask(client, host, input, key)).id;

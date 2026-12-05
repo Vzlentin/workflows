@@ -75,7 +75,8 @@ Without `--repo`, the run uses the Git repository that contains the current dire
 first a path, relative to the current directory. If that path is the top level of a local Git repository, the run
 uses it and its local `--base` commit. Otherwise `gh repo clone <value>` clones the repository into the run
 directory, and the run starts from the cloned `origin/<base>`. A bare name such as `calibre` clones from the
-authenticated user, and `owner/calibre` names the owner.
+authenticated user, and `owner/calibre` names the owner. A run that serves a work item runs in the repository of the item: see
+[Serves](#serves).
 
 The command prints `run <run-id>`, then the progress steps of its child runs on stderr as each one starts: `research`,
 `plan` and `implement` of the [rpi](#rpi) child run, `round <n>/<rounds>: review` and `round <n>/<rounds>: implement`
@@ -913,13 +914,14 @@ export const meta = {
 
   When the folder is missing, the task runs `git worktree prune`, which removes only the registrations whose folder is
   gone, and adds the worktree again on the branch. It removes no folder.
-- `repo: true` adds `--repo <path>`, and shows `[--repo <repository>]` in the usage line. `<path>` is relative to the
+- `repo: true` adds `--repo <path>`, and shows `[--repo <repository>, none when --serves item:<id> gives it]` in the usage line. `<path>` is relative to the
   current directory and must be the top level of a local Git repository. The run's directory is that top level in
   place of the current directory, so `sh`, `ok`, the sessions and the child runs work in that checkout, as
   `cd <path> && workflows <wf>` would. There is no clone and no new worktree. Any other value fails with
   `--repo <value> is not the top level of a Git repository` and the usage line of the script, and exits 2, before the
   run starts. The project folder `.workflows/`, the files of the arguments, `--prompts` and the harness host stay
-  those of the current directory. `judge` and `thermoloop` have it. `repo` is then a reserved argument name. A `repo`
+  those of the current directory. A run that serves a work item runs in the repository of the item: see
+  [Serves](#serves). `judge` and `thermoloop` have it. `repo` is then a reserved argument name. A `repo`
   that is not a boolean fails with `meta.repo is not a boolean`, and `repo: true` with `worktree: true` fails with
   `meta.repo is for a script without meta.worktree`.
 - `exit` maps `result.status` to the exit code. A script declares each status that it returns, also the ones that exit
@@ -1428,6 +1430,24 @@ stores them for the task by its key. A kind that no loaded entry checks, or a la
 the start: the command prints `workflows: <reason of the host>` and exits 1, and a new run has no run directory. So a
 resume after its entry refuses the label does not start. `land` of a run ID reports the commit that it lands for the first task of the
 run (see [Land](#land)), and the host acts on the labels of that task. `serves` is a reserved argument name.
+
+A root run of a `worktree: true` or `repo: true` script that serves `item:<id>` runs in the repository of the item.
+Before it prepares the run, the command asks the host for the repositories of the project, with the request
+`{ "type": "repo", "action": "list" }`, which gives `{ "repositories": [{ "name", "path" }] }`. When no loaded entry
+serves `repo`, or the list is empty, the run starts as without the label. Otherwise the command reads the item with
+`{ "type": "item", "action": "read", "id": <id> }`, and an error of that request refuses the start. The repository is
+the one that the `repository` field of the item names, else the only repository of the list. The run then starts as
+with `--repo <path>` of that repository. These cases refuse the start, and a new run has no run directory:
+
+- The item has no repository, and the list has two or more: `item <id> has no repository, and the project has <n>:
+  projects item set <id> --repository <name>`, exit 1.
+- The list has no repository of that name: `item <id>: the project has no repository <name>`, exit 1.
+- The path of the repository is not the top level of a Git repository: `item <id>: repository <name> at <path> is
+  not the top level of a Git repository`, exit 1.
+- A `--repo` whose path, relative to the current directory, is not that repository: `--repo <value> is not <path>,
+  the repository <name> of item <id>`, exit 2. An `owner/name` value never matches.
+
+A script that runs here, such as `land`, and a child run do not look up the item. A resume uses the saved input.
 
 ### Input
 

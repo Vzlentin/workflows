@@ -217,7 +217,8 @@ export const DESCRIPTION =
 	"`ship`, `campaign` or `optimize`), `script` (the body of an inline workflow script), `resume` (a run " +
 	"ID), or `save` (keeps the script of a run as a named workflow of the project). With `name` or `script`, the " +
 	"optional `serves` is a label of the run, such as `item:<id>` or `parley:<slug>`, that the host checks; " +
-	"the run does not start when the host refuses the label. " +
+	"the run does not start when the host refuses the label. A run that serves `item:<id>` runs in the repository of " +
+	"the item, so pass no `repo` then: `repo` is for a run that serves no item. " +
 	"`args` are the arguments of " +
 	"`name` or `script`, each passed as `--<key>`; a script's `meta` declares them. Every run also takes `agents`, " +
 	"`<name>=<provider>/<id>:<thinking>,...` (`*` for every role), the models of its roles above the agents.json " +

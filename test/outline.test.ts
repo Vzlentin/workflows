@@ -83,7 +83,7 @@ const plainEntry = (workflow: string, outline: readonly OutlineStep[]) => ({
 	placement: "here",
 	exit: {},
 	outline,
-	usage: `workflows ${workflow} [--prompts <folder>] [--agents <name>=<provider/id>:<thinking>,...] [--serves <label>] [--background] [--json]`,
+	usage: `workflows ${workflow} [--prompts <folder>] [--agents <name>=<provider/id>:<thinking>,...] [--serves <label>, such as item:<id>] [--background] [--json]`,
 });
 
 describe("meta.outline", () => {
@@ -177,7 +177,7 @@ return args.word`,
 		expect([help.code, help.stdout]).toEqual([
 			0,
 			[
-				"usage: workflows mine [--word <value>] [--prompts <folder>] [--agents <name>=<provider/id>:<thinking>,...] [--serves <label>] [--background] [--json]",
+				"usage: workflows mine [--word <value>] [--prompts <folder>] [--agents <name>=<provider/id>:<thinking>,...] [--serves <label>, such as item:<id>] [--background] [--json]",
 				"Mine.",
 			],
 		]);
@@ -226,7 +226,7 @@ describe("workflows outline", () => {
 				exit: { shipped: 0, rejected: 1, blocked: 1, stopped: 1 },
 				outline: OUTLINES.ship,
 				usage:
-					"workflows ship [--rounds <n>] [--repo <repository>] [--base <branch>] [--branch <name>] [--prompts <folder>] [--agents <name>=<provider/id>:<thinking>,...] [--serves <label>] [<item.md> | <text>] [--background] [--json]",
+					"workflows ship [--rounds <n>] [--repo <repository>, none when --serves item:<id> gives it] [--base <branch>] [--branch <name>] [--prompts <folder>] [--agents <name>=<provider/id>:<thinking>,...] [--serves <label>, such as item:<id>] [<item.md> | <text>] [--background] [--json]",
 			},
 		]);
 		expect(entries.every((entry) => Value.Check(CATALOG_ENTRY, entry))).toBe(true);
@@ -286,7 +286,7 @@ return 1`,
 				exit: { found: 0, missing: 5 },
 				outline: [agent("reader", "read")],
 				usage:
-					"workflows mine [--all] [--repo <repository>] [--prompts <folder>] [--agents <name>=<provider/id>:<thinking>,...] [--serves <label>] <path> [--background] [--json]",
+					"workflows mine [--all] [--repo <repository>, none when --serves item:<id> gives it] [--prompts <folder>] [--agents <name>=<provider/id>:<thinking>,...] [--serves <label>, such as item:<id>] <path> [--background] [--json]",
 			},
 		]);
 

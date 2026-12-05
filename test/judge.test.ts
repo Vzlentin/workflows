@@ -191,7 +191,9 @@ describe("workflows judge", () => {
 		expect(run.model.calls).toEqual([]);
 
 		const help = await workflows(["judge", "--help"], { cwd: root });
-		expect(help.stdout[0]).toContain(" [--base <value>] [--repo <repository>] [--prompts <folder>] ");
+		expect(help.stdout[0]).toContain(
+			" [--base <value>] [--repo <repository>, none when --serves item:<id> gives it] [--prompts <folder>] ",
+		);
 	});
 
 	it("fails a change that does not end on a branch before any session", async () => {
