@@ -1670,9 +1670,17 @@ async function inShell(command: string, count = 0): Promise<string> {
 /** The command that opens the gate and waits for the end of the run `id` as no caller, so it takes nothing back. */
 const endRun = (id: string) => `touch ${root}/g.open && env -u PI_SESSION_ID ${CLI_COMMAND} wait ${id} >/dev/null`;
 
-/** An `AnswerListener` of the Pi session `caller` that collects the deliveries of each reply in `deliveries`. */
+/** An `AnswerListener` of the Pi session `caller` that collects the deliveries of each reply in `deliveries` and acks them. */
 function listen(caller: string, deliveries: Delivery[]): AnswerListener {
-	return new AnswerListener(caller, (got) => deliveries.push(...got), { start: false, onError: () => {} });
+	return new AnswerListener(
+		caller,
+		async (got) => {
+			deliveries.push(...got);
+
+			return true;
+		},
+		{ start: false, onError: () => {} },
+	);
 }
 
 describe("the workflow tool of the harness host", () => {

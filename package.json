@@ -36,7 +36,7 @@
 		"@earendil-works/pi-durable": "1.7.0",
 		"@earendil-works/pi-mcp": "1.7.0",
 		"@earendil-works/pi-tui": "1.7.0",
-		"@vzlentin/harness": "git+https://github.com/Vzlentin/harness.git#b4aa92f44af824364a1406f323461074556b1fe6",
+		"@vzlentin/harness": "git+https://github.com/Vzlentin/harness.git#69d312302ea8ba0d9e338ec53bfc0b3ed6d1d584",
 		"typebox": "1.3.27"
 	},
 	"devDependencies": {
