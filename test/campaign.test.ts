@@ -394,6 +394,25 @@ describe("workflows campaign", () => {
 		expect(await readFile(join(runs(), loop, "round-1.patch"), "utf8")).toContain("+Hello world");
 	});
 
+	it("gives the first review of the thermoloop the findings and the divergence of the first judge", async () => {
+		const run = await workflows(["campaign", "--json", GOAL], {
+			cwd: repo,
+			script: {
+				items: [[FIRST]],
+				edits: [FIXED, FIX],
+				commit: [COMMIT],
+				judge: [PASSING_JUDGE, { ...REJECTED_Q1, divergence: "the README keeps a second typo." }],
+				verdicts: ["SHIP", "FIX"],
+			},
+		});
+
+		expect(run.code).toBe(0);
+		expect(run.model.find("review", 1)?.prompt).toContain(
+			"## judged\n- 1 FAIL: the typo stays.\nDivergence: the README keeps a second typo.\n",
+		);
+		expect(run.model.find("review", 2)?.prompt).not.toContain("## judged\n");
+	});
+
 	it("rejects a campaign that the judge after the thermoloop still rejects", async () => {
 		const run = await workflows(["campaign", "--json", GOAL], {
 			cwd: repo,
@@ -1012,7 +1031,57 @@ describe("workflows campaign", () => {
 		const rundown = run.model.find("rundown")?.prompt;
 		expect(rundown).toContain("## status\nescalated\n");
 		expect(rundown).toContain("## findings\nFindings 1: replace wrold with world in README.md.");
+		expect(rundown).toContain("## reason\nReason 1: the item does not say which word.\n");
+		expect(run.stdout[1]).toContain(
+			"Rundown 1: the item failed.\n\nReason: Reason 1: the item does not say which word.\n\n",
+		);
 		expect(git(worktreeOf(run.id), "rev-parse", "HEAD")).toBe(start);
+	});
+
+	it("removes the untracked files of the worktree after the reset of a failed part", async () => {
+		const hook = join(repo, ".git", "hooks", "post-commit");
+		await writeFile(hook, "#!/bin/sh\ntouch stray.txt\n");
+		await chmod(hook, 0o755);
+
+		const run = await workflows(["campaign", GOAL], {
+			cwd: repo,
+			script: { items: [[FIRST]], edits: [FIXED], verdicts: ["ESCALATE"] },
+		});
+
+		expect(run.code).toBe(3);
+		const worktree = worktreeOf(run.id);
+		expect(existsSync(join(worktree, "stray.txt"))).toBe(false);
+		expect(git(worktree, "rev-parse", "HEAD")).toBe(start);
+	});
+
+	it("fails and removes no file when the reset of a failed part is in the main checkout", async () => {
+		const scripts = join(repo, ".workflows", "scripts");
+		await mkdir(scripts, { recursive: true });
+		await writeFile(
+			join(scripts, "parent.js"),
+			[
+				'const start = await sh(["git", "rev-parse", "HEAD"])',
+				`return await run("campaign", { goal: ${JSON.stringify(GOAL)}, start })`,
+			].join("\n"),
+		);
+		git(repo, "add", ".workflows");
+		git(repo, "commit", "-qm", "parent");
+		const hook = join(repo, ".git", "hooks", "post-commit");
+		await writeFile(hook, "#!/bin/sh\ntouch stray.txt\n");
+		await chmod(hook, 0o755);
+
+		const run = await workflows(["parent"], {
+			cwd: repo,
+			script: { items: [[FIRST]], edits: [FIXED], verdicts: ["ESCALATE"] },
+		});
+
+		expect(run.code).not.toBe(0);
+		const top = await realpath(repo);
+		expect(run.stderr.join("\n")).toContain(
+			`${top} is the main checkout of its repository: the campaign cleans only its own worktree`,
+		);
+		expect(existsSync(join(repo, "stray.txt"))).toBe(true);
+		expect(run.model.count("rundown")).toBe(0);
 	});
 
 	it("resumes in the second item and repeats no call of the first", async () => {

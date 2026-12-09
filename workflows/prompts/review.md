@@ -10,6 +10,8 @@ The commits of the rounds carry a placeholder message, and a later step writes t
 
 Report reproduced correctness bugs first. A test that fails in one of several runs is a finding, also when the next run passes: name the test. The plan is what this round implemented, and the reply explains the choices of the implementer. The memory has the notes of the earlier sessions. A reply or a note does not settle a choice: check it against the code.
 
+A `## judged` section holds the findings of a judge before this review. Check each one against the code, and report each one that holds as a finding.
+
 Give the evidence of each finding: its `path:line`, and the text of that line quoted exactly as it is in the code. A claim with no quoted line is not a finding.
 
 Rethink how to structure / implement the change to meaningfully improve code quality without impacting behavior. Improve abstractions and modularity, reduce spaghetti code, improve succinctness and legibility. Limit structural improvement to the modules that the work item touches. Do not ask to refactor callers that the change did not touch, or modules outside the work item. Be extremely thorough and rigorous. Measure twice, cut once.

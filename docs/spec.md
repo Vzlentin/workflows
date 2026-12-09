@@ -345,8 +345,9 @@ Each round reviews the change, and on FIX the reviewer's findings are implemente
 has the step `round <n>/<rounds>: review`, after `round <n>/<rounds>: implement` from round 2.
 `ship` gives the script `start`, the commit that the change starts from, and `item`, so the script does none of the
 steps above, and `plan` and `reply` from `rpi`: every review and fix round gets the plan, and the first review gets the reply. It also gives `memory`, the `ref` of its run memory.
-`campaign` gives `start`, `item` (the goal), `rounds` and `memory` after a rejected campaign judge. It gives no `patches`,
-so the round patches go into the run directory of the thermoloop.
+After a rejected campaign judge, `campaign` gives `start`, `item` (the goal), `rounds`, `memory` and `judged` (the
+findings and the divergence of that judge). It gives no `patches`, so the round patches go into the run directory of
+the thermoloop. `judged` is also the option `--judged`.
 
 The step `round <n>/<rounds>: implement` runs [implement](#implement) as a child run, with the plan that the
 caller gave (the same in every round, empty without a caller), the findings of the review of round `<n-1>`, round `<n>`, the commit of `HEAD` before the round as the start commit, the work item as `item`, no message, and the `ref` of the run memory:
@@ -359,7 +360,8 @@ caller gave (the same in every round, empty without a caller), the findings of t
 
 The implement step logs the size of the round's change, `+<insertions> -<deletions> in <n> file(s)` or `no new
 changes`, and the review step logs `SHIP`, `FIX` or `ESCALATE`. The review session gets the work item, the plan that the
-caller gave (none without a caller), the implementer's reply of the last round (none in round 1 without a caller), and the paths of
+caller gave (none without a caller), the implementer's reply of the last round (none in round 1 without a caller), the
+`judged` that the caller gave as a `## judged` section in round 1 only (none when empty), and the paths of
 the round's patches in the run directory, or in the `patches` folder that `ship` gives: `round-<n>.patch` from the start
 commit, and from round 2 `round-<n>-fix.patch` from the previous round. From round 2, the prompt also gets a `## scope`
 section: the review covers only the fix patch, and a finding is a part of the plan that is not done, a problem that the
@@ -504,8 +506,10 @@ terminal and in Pi they move under the part step when it comes.
   case. A campaign judge that fails fails the run, and a resume judges the campaign again.
 - When the campaign judge rejects the change, the campaign runs the child run [`thermoloop`](#thermoloop) once on the same
   change, with `start` at the start commit, the goal as `item`, `--rounds` and the run memory of the campaign. The
-  first judge's findings do not go to the reviewer. Then it runs the child run `judge` again on the same change, also
-  when the thermoloop is `blocked`, `stopped` or `escalated`. The second judge gives the status, the score and the findings of the
+  thermoloop gets as `judged` one line `- <finding>` for each finding of the first judge, then the line
+  `Divergence: <divergence>` when its divergence is there, not empty and not `none`, so its first review checks
+  them. Then it runs the child run `judge` again on the same change, also when the thermoloop is `blocked`, `stopped`
+  or `escalated`. The second judge gives the status, the score and the findings of the
   report and the result, and the commit of the first line is the branch head after the thermoloop. The line
   `  first judge <score>, thermoloop <status> after <n> round(s)` follows the first line, with the score of the first
   judge and the status and rounds of the thermoloop. When the first judge judges the change, no thermoloop runs.
@@ -568,14 +572,18 @@ terminal and in Pi they move under the part step when it comes.
   the commit that the part started from to `HEAD`, as `item-<n>/item.patch` in the run directory. It checks that the
   commit that the part started from is the last shipped commit, or the start commit when no part shipped, and that
   `HEAD` contains it; else the run fails with `HEAD <commit> does not contain the last shipped commit <commit>: the
-  campaign does not reset it`. Then it resets the worktree with `git reset --hard` to that commit, and adds the note `campaign: part <n>
+  campaign does not reset it`. Then it resets the worktree with `git reset --hard` to that commit. After the reset, it checks that the checkout is a
+  linked worktree and not the main checkout of its repository: the Git dir differs from the common Git dir, and the top
+  level differs from the first path of `git worktree list`. Else the run fails with `<top level> is the main checkout of
+  its repository: the campaign cleans only its own worktree`, and removes no file. Then it removes the untracked files
+  of the worktree with `git clean -fd`, and adds the note `campaign: part <n>
 failed and was reset: its notes describe code that is gone` to the run memory. Then a new planner session gets the
   `rundown` prompt with the inputs `goal`, `shipped` (the shipped parts, each one as `{ item, commit, divergence }`, as JSON), `item`, `status`
   (the ship status, or `shipped, judge rejected`, with `, <outcome>`
   of the fix round after it when the part had one), `reply` (the reply of the fix round's implementer after a fix round that has one), `handoff`, `findings` (the findings of the
-  fix round's judge when it gave some, or of the last review of a stopped or escalated part), `memory` (the notes of the run memory of the campaign, as `#<k> <note>` lines), `remaining` (the
+  fix round's judge when it gave some, or of the last review of a stopped or escalated part), `reason` (the reason of the reviewer of an escalated part), `memory` (the notes of the run memory of the campaign, as `#<k> <note>` lines), `remaining` (the
   remaining parts, as JSON) and `patch` (the path of `item-<n>/item.patch`, when the part changed something). Empty inputs are left out. It answers through `respond` with a rundown, suggestions and proposed parts.
-  The run asks the question of [Input](#input): the question summary, which is the rundown, after a fix round
+  The run asks the question of [Input](#input): the question summary, which is the rundown, `Reason: <reason>` for an escalated part, after a fix round
   `Fix round: <outcome>` with one `- <finding>` line for each finding of the fix round's judge, `Suggestions:` with one
   `- <suggestion>` line each, `Proposed parts:` with the numbered parts, and `Patch of the failed part: <path>` when
   the patch exists, then `How should the campaign continue? Answer stop to end it.` The command prints

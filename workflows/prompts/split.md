@@ -21,7 +21,7 @@ Choose the size of the parts with the batch-size trade-off of Reinertsen (The Pr
   └──────────────────────────── part size
 ```
 
-- Merge small changes that serve one purpose into one part: a version pin, a fixture or a rename does not pay for a ship alone.
+- A change that is only a version pin, a fixture or a rename is never a part of its own: it goes in the part that needs it.
 - A removal or a rename goes in one part, with every place that names the removed or renamed thing.
 - Split where an error would spread: a change that later parts build on, such as a protocol, a schema or a shared module, is its own part, first.
 - Part 1 turns each invariant that the goal states in prose, such as a boundary, a "never" or a "stays", into a check that the repository runs, such as a test or a lint rule: every later part runs that check.

@@ -5,8 +5,8 @@
 // reset or stop. A failed or reset part gets a rundown and a question, and the answer goes back to the split. When
 // every part shipped, judge.js judges the change of the whole campaign against the goal, which no part's judge sees. A
 // rejected campaign judge gets one thermoloop.js on the change of the whole campaign, from its start commit, and
-// judge.js judges it again: the second judge gives the status. The engine renames the branch from `subject` of the
-// result, and sets its `change`.
+// judge.js judges it again: the second judge gives the status. The first review of that thermoloop gets the findings and
+// the divergence of the first judge. The engine renames the branch from `subject` of the result, and sets its `change`.
 // Each part is a todo of the run, not an item of the board: `open` after its split, `doing` from its part step, `done`
 // when it ships, and `dropped` at its reset, at a stop at it, or when a new split replaces it.
 // Every Git step is safe to repeat: a resume runs a step again when its result was not saved.
@@ -131,6 +131,21 @@ async function assertResettable(start) {
 	)
 }
 
+// Throws unless the checkout is a linked worktree, and else removes its untracked files, so that the reset after a
+// failed item also drops the files that the item made and did not commit.
+async function cleanWorktree() {
+	const gitDir = await sh(["git", "rev-parse", "--path-format=absolute", "--git-dir"])
+	const commonDir = await sh(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"])
+	const top = await sh(["git", "rev-parse", "--show-toplevel"])
+	const [main] = await worktrees()
+
+	if (gitDir === commonDir || top === main.path) {
+		throw new Error(`${top} is the main checkout of its repository: the campaign cleans only its own worktree`)
+	}
+
+	await sh(["git", "-C", top, "clean", "-fd"])
+}
+
 // The question about an item that shipped and is still rejected, or whose judge failed: `status`, the commit, the
 // latest findings and the answers.
 function stillRejected(n, status, shipped, findings) {
@@ -166,7 +181,7 @@ async function askStillRejected(question) {
 
 // The outcome of an item's ship: `shipped`, the `done` entry of an item that shipped, without its `item`, `stopped`,
 // the result of an item at which the user stopped the campaign, or `failure`, the rundown inputs of an item that the
-// campaign resets: `status`, `reply`, `findings` and an optional `summary` block of the question. The entry is
+// campaign resets: `status`, `reply`, `findings`, an optional `reason`, the reason of an escalated item, and an optional `summary` block of the question. The entry is
 // `{ result }`, or `{ result, kept: true, findings }` when the user kept the rejected item, with the findings of its
 // question. An item that shipped, and that the judge rejected with findings, gets one fix round, the child run fix.js,
 // which squashes the item again with a new commit message and judges it again. After a fix round, the result of the
@@ -178,7 +193,9 @@ async function settle(n, item, start, result) {
 	if (result.status === "shipped") return { shipped: { result } }
 
 	if (result.status !== "rejected") {
-		return { failure: { status: result.status, reply: result.reply ?? "", findings: result.findings ?? [] } }
+		return {
+			failure: { status: result.status, reply: result.reply ?? "", findings: result.findings ?? [], reason: result.reason ?? "" },
+		}
 	}
 
 	let current = result
@@ -262,7 +279,9 @@ function stoppedAt(n, item, result, rundown) {
 // commits its rounds on the campaign branch, and leaves its round patches in its own run directory. A blocked or
 // stopped thermoloop still gets the second judge.
 async function judgeAgain(firstJudge) {
-	const loop = await run("thermoloop", { item: goal, start: first, rounds, memory: notes.ref })
+	const { findings, divergence } = firstJudge
+	const judged = [...findings.map((finding) => `- ${finding}`), ...(diverged(divergence) ? [`Divergence: ${divergence}`] : [])].join("\n")
+	const loop = await run("thermoloop", { item: goal, start: first, rounds, memory: notes.ref, judged })
 	const judge = await run("judge", { item: goal, start: first })
 	const head = await shortHead()
 	const line = `  first judge ${firstJudge.score.toFixed(2)}, thermoloop ${loop.status} after ${count(loop.rounds, "round")}`
@@ -309,6 +328,7 @@ for (let n = 1; queue.length > 0; n++) {
 	const file = await writePatch(`${patches}/item.patch`, start)
 	const patch = (await ok(["test", "-s", file])) ? file : ""
 	await sh(["git", "reset", "--hard", start])
+	await cleanWorktree()
 	await todo.set(id, "dropped")
 	await notes.note("campaign", undefined, [`part ${n} failed and was reset: its notes describe code that is gone`])
 
@@ -321,6 +341,7 @@ for (let n = 1; queue.length > 0; n++) {
 			reply: failure.reply,
 			handoff: result.handoff ?? "",
 			findings: failure.findings.join("\n"),
+			reason: failure.reason ?? "",
 			memory: await notes.text,
 			remaining: JSON.stringify(rest.map((later) => later.item)),
 			patch,
@@ -332,6 +353,7 @@ for (let n = 1; queue.length > 0; n++) {
 
 	const summary = [
 		rundown,
+		...(failure.reason ? [`Reason: ${failure.reason}`] : []),
 		...(failure.summary === undefined ? [] : [failure.summary]),
 		["Suggestions:", ...suggestions.map((suggestion) => `- ${suggestion}`)].join("\n"),
 		["Proposed parts:", ...proposed.items.map((next, i) => `${i + 1}. ${next}`)].join("\n\n"),
