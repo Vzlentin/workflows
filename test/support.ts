@@ -496,7 +496,7 @@ export type Script = {
 	/** One more note of each implement turn, after its scripted note. */
 	readonly note?: string;
 	/** The review verdict of each round. */
-	readonly verdicts?: readonly ("SHIP" | "FIX")[];
+	readonly verdicts?: readonly ("SHIP" | "FIX" | "ESCALATE")[];
 	/** The judge's `respond` answer, or a text reply without `respond`; a list gives one for each judge call. */
 	readonly judge?: Verdict | string | readonly (Verdict | string)[];
 	/** The `respond` answer of the commit message turn; a list gives one for each commit call. */
@@ -753,10 +753,7 @@ export class FakeModel {
 			case "plan":
 				return this.#plan(nth);
 			case "findings":
-				return respond({
-					text: `Findings ${nth}: replace wrold with world in README.md.`,
-					notes: this.#script.silent ? [] : [`Findings ${nth}: one word\n changes.`, " "],
-				});
+				return this.#findings(nth, prompt.includes("`reason`"));
 			case "implement": {
 				const edit = this.#script.edits?.[nth - 1];
 
@@ -866,6 +863,16 @@ export class FakeModel {
 			text: "Problem: README.md says wrold.",
 			notes: this.#script.silent ? [] : [`Plan ${nth}: one word\n changes.`, " "],
 		});
+	}
+
+	/** The answer of the nth findings turn, with a reason when the turn asks for one, as after ESCALATE. */
+	#findings(nth: number, reasoned: boolean): AssistantMessage {
+		const text = `Findings ${nth}: replace wrold with world in README.md.`;
+		const notes = this.#script.silent ? [] : [`Findings ${nth}: one word\n changes.`, " "];
+
+		if (!reasoned) return respond({ text, notes });
+
+		return respond({ text, notes, reason: `Reason ${nth}: the item does not say which word.` });
 	}
 
 	/** The findings of the nth review, then its scripted verdict through `respond`. */

@@ -181,8 +181,22 @@ describe("workflows thermoloop", () => {
 			status: "stopped",
 			rounds: 2,
 			handoff: "Contract: say world.\n\n## findings\nFindings 1: replace wrold with world in README.md.",
+			findings: "Findings 2: replace wrold with world in README.md.",
 		});
-		expect(run.model.calls.map((call) => call.kind)).toEqual(["review", "findings", "implement", "review", "harvest"]);
+		expect(result).not.toHaveProperty("reason");
+		expect(run.model.calls.map((call) => call.kind)).toEqual([
+			"review",
+			"findings",
+			"implement",
+			"review",
+			"findings",
+			"harvest",
+		]);
+		// The findings of the last round go to a person, not to a next round.
+		expect(run.model.find("findings", 1)?.prompt).toMatch(
+			/^Give every finding of your review, each with its fix\. No round fixes them: a person reads them\.\n\nWhen you are done, answer with respond: text is the findings, /,
+		);
+		expect(run.model.find("findings", 1)?.prompt).not.toContain("`reason`");
 		expect(run.model.find("review", 1)?.prompt).toContain("## plan\nContract: say world.\n");
 		expect(run.model.find("implement")?.prompt).toContain(
 			"## plan\nContract: say world.\n\n## findings\nFindings 1: replace wrold with world in README.md.",
@@ -368,13 +382,35 @@ describe("workflows thermoloop", () => {
 		expect(run.model.count("summarize")).toBe(64);
 	});
 
+	it("escalates on ESCALATE with exit 1, the reason and the findings, and runs no fix round", async () => {
+		const run = await workflows(["thermoloop", "--json", "--item", ITEM], {
+			cwd: repo,
+			script: { edits: [THANKED], verdicts: ["ESCALATE"] },
+		});
+
+		expect(run.code).toBe(1);
+		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
+		const reason = "Reason 1: the item does not say which word.";
+		const findings = "Findings 1: replace wrold with world in README.md.";
+		expect(result).toMatchObject({ status: "escalated", rounds: 1, reason, findings });
+		expect(report).toEqual([`escalated ${ITEM} after 1 rounds`, reason, findings]);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["review", "findings", "harvest"]);
+		expect(run.model.find("findings")?.prompt).toMatch(
+			/^Give every finding of your review, each with its fix\. No round fixes them: a person reads them\.\n\n[\s\S]* `reason` is the decision or the change outside the work item that a person must give, in one line\./,
+		);
+		expect(git(repo, "log", "--format=%s", `${start}..HEAD`)).toBe("fix the typo");
+	});
+
 	it("stops after --rounds rounds with exit 1, and refuses a branch with no change", async () => {
 		const stopped = await workflows(["thermoloop", "--rounds", "1", "--item", ITEM], {
 			cwd: repo,
 			script: { verdicts: ["FIX"] },
 		});
 
-		expect([stopped.code, stopped.stdout.slice(1)]).toEqual([1, [`stopped ${ITEM} after 1 rounds`]]);
+		expect([stopped.code, stopped.stdout.slice(1)]).toEqual([
+			1,
+			[`stopped ${ITEM} after 1 rounds`, "Findings 1: replace wrold with world in README.md."],
+		]);
 
 		git(repo, "checkout", "-q", "main");
 		const empty = await workflows(["thermoloop", "--item", ITEM], { cwd: repo });

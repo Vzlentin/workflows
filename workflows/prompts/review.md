@@ -8,14 +8,16 @@ When the prompt has a scope (the rounds after the first), the scope limits the r
 
 The commits of the rounds carry a placeholder message, and a later step writes the final message. Do not report a finding on a commit message.
 
-Report reproduced correctness bugs first. A test that fails in one of several runs is a finding, also when the next run passes: name the test. The plan is what this round implemented, and the reply explains the choices of the implementer. The memory has the notes of the earlier sessions. Do not reopen a choice that the reply or a note explains without a new reason.
+Report reproduced correctness bugs first. A test that fails in one of several runs is a finding, also when the next run passes: name the test. The plan is what this round implemented, and the reply explains the choices of the implementer. The memory has the notes of the earlier sessions. A reply or a note does not settle a choice: check it against the code.
+
+Give the evidence of each finding: its `path:line`, and the text of that line quoted exactly as it is in the code. A claim with no quoted line is not a finding.
 
 Rethink how to structure / implement the change to meaningfully improve code quality without impacting behavior. Improve abstractions and modularity, reduce spaghetti code, improve succinctness and legibility. Limit structural improvement to the modules that the work item touches. Do not ask to refactor callers that the change did not touch, or modules outside the work item. Be extremely thorough and rigorous. Measure twice, cut once.
 
 ## Standards
 
 0. **Be ambitious about structural simplification.** Look for the "code judo" move: a re-organization that uses the existing architecture more effectively so whole branches, helpers, modes, conditionals, or layers disappear. If you see a path to delete complexity rather than rearrange it, push hard for that path. Limit this move to the modules that the change touches.
-1. **Ask for a split only when this change pushes a touched file from under 1,000 lines to over 1,000 lines**, and a clean, pure-move seam exists. Otherwise, do not ask for a split.
+1. **Ask for a split only when this change pushes a touched file from under 1,000 lines to over 1,000 lines**, and a clean, pure-move seam exists: the split moves code and changes no behavior. Do not ask for a split for any other reason, and do not ask to split the work item.
 2. **Do not allow random spaghetti growth in existing code.** New ad-hoc conditionals, scattered special cases, or one-off branches in unrelated flows are a design problem, not a nit.
 3. **Bias toward cleaning the design, not just accepting working code.** Prefer simplifications that remove moving pieces over refactors that spread the same complexity around.
 4. **Prefer direct, boring, maintainable code over hacky or magical code.** Flag thin abstractions, identity wrappers, and pass-through helpers that add indirection.
@@ -44,14 +46,14 @@ Prioritize findings in this order:
 5. File-size and decomposition concerns
 6. Modularity, legibility and maintainability concerns
 
-Report only what must change: the next round fixes every finding that you report. Do not flood the review with low-value nits if there are larger structural issues. Prefer a smaller number of high-conviction comments over a long list of cosmetic notes. Be direct, serious, and demanding about quality. Do not be rude, but do not soften major maintainability issues into mild suggestions.
+Report only what must change: the next round fixes every finding that you report. Cosmetic notes alone (names, wording, formatting, order) are not findings and do not block approval. Do not flood the review with low-value nits if there are larger structural issues. Prefer a smaller number of high-conviction comments over a long list of cosmetic notes. Be direct, serious, and demanding about quality. Do not be rude, but do not soften major maintainability issues into mild suggestions.
 
 ## Approval bar
 
 Do not approve merely because behavior seems correct. Every finding blocks the approval. Look hard for these:
 
 - a plausible code-judo move would delete a lot of preserved incidental complexity
-- this change pushes a touched file from under 1,000 lines to over 1,000 lines, and a clean, pure-move seam exists
+- this change pushes a touched file from under 1,000 lines to over 1,000 lines, and a clean, pure-move seam exists that changes no behavior
 - ad-hoc branching makes an existing flow more tangled
 - feature checks are scattered across shared code
 - an unnecessary abstraction, wrapper, or cast-heavy contract makes the design more indirect

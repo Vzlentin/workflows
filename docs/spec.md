@@ -29,7 +29,8 @@ for a baseline that cannot be kept.
 research session:   research (documents the code as it is)
 plan session:       plan (with the research)  ->  the plan contract
 implement session:  implement the item, research, plan, findings  <- round 1, then each round after FIX
-review session:     review (SHIP or FIX)  ->  findings (on FIX, back to implement with the plan)
+review session:     review (SHIP, FIX or ESCALATE)  ->  findings (on FIX, back to implement with the plan;
+                    on ESCALATE or FIX in the last round, into the result)
 commit session:     commit message, then the squash, after SHIP
 judge session:      fixed rubric, on the squashed commit
 ```
@@ -85,7 +86,7 @@ See [Progress](#progress) for how the steps show. A resume prints the phase line
 a turn or a Git step, and the lines after it.
 
 Each implement step logs the size of the round's change, `+<insertions> -<deletions> in <n> file(s)` or `no new
-changes`; each review step logs `SHIP` or `FIX`. A failed commit message turn logs `commit message failed on <subject>:
+changes`; each review step logs `SHIP`, `FIX` or `ESCALATE`. A failed commit message turn logs `commit message failed on <subject>:
 <error>, so the message is the subject of the item`. After the squash, the run logs `commit <commit> <subject>`, or
 `nothing to commit since <commit>` when the work changed nothing since its start. Then the judge step logs
 `judge <score>`. See the example of [Campaign](#campaign).
@@ -108,7 +109,9 @@ Then it starts the child run `thermoloop` in the worktree, with the work item, `
 plan and the reply of `rpi`: see [Thermoloop](#thermoloop). The thermoloop writes its patches in the run directory
 of ship. When the thermoloop is blocked, the run prints `blocked <subject> after <n> rounds: <worktree>` and the
 implementer's reply, and exits 1. A run whose thermoloop stopped after `--rounds` rounds prints
-`stopped <subject> after <n> rounds: <worktree>` and exits 1.
+`stopped <subject> after <n> rounds: <worktree>` and exits 1. A run whose thermoloop escalated prints
+`escalated <subject> after <n> rounds: <worktree>` and the reviewer's reason, and exits 1. Neither run commits the
+change or runs the judge.
 
 The run keeps a memory of notes in an [OptMem](https://github.com/VictorTaelin/OptMem) store, `memory/` in the run
 directory, through the user's `$HOME/.optmem/memo` with `MEMORY_DIR` set to the store. `ship` opens the store with
@@ -131,8 +134,8 @@ The plan turn, each implement turn and the reviewer's findings turn answer throu
 list of notes, each one line of at most 280 bytes. The planner's text is its plan contract, the brief as it wrote
 it, and its notes are its decisions with their reasons. The implementer gives what it tried and what it observed. The
 reviewer's text is its findings, each with its fix, and its notes are what its review checked and found sound, and
-the lessons that later work needs, but not its findings. The reviewer has no findings turn on SHIP or on FIX in the
-last round, so it gives no notes then. Each note becomes one `memo note` of the line
+the lessons that later work needs, but not its findings. The reviewer has no findings turn on SHIP, so it gives no
+notes then. Each note becomes one `memo note` of the line
 `[part <n> ]<author>[ r<round>]: <note>`, with its whitespace collapsed, where the author is `planner`, `implementer`
 or `reviewer`, the part is the campaign part, and the planner has no round. Empty notes are left out, and a line above
 280 UTF-8 bytes loses words from its end. When `memo` asks to compress notes, a `summarizer` session answers with one
@@ -144,7 +147,7 @@ the session have no section. The judge's prompt has no memory. The saved results
 resume, so a resume gives the same prompts.
 
 A ship run that opened its own run memory, and not a campaign part, which gets the memory of its campaign, ends with
-the harvest of `.finish(item, result)`, at each end: shipped, blocked or stopped. When the memory has notes, one `summarizer` session gets the
+the harvest of `.finish(item, result)`, at each end: shipped, rejected, blocked, stopped or escalated. When the memory has notes, one `summarizer` session gets the
 `harvest` prompt with the work item, the outcome (the result without its `report` and `memory` keys, also in its items, as JSON), the run ID and
 the notes, and answers through `respond` with `lessons`: 0 to 3 objects of `cue`, when the lesson applies, `lesson`,
 what to do instead of what, and `evidence`, the note numbers, after a `#conv` ID when the notes give one. The script
@@ -189,11 +192,13 @@ every status, as [Branch name](#branch-name) gives it; `score`, `answers`, the e
 lines of the judge, when the judge answered; `divergence`, the divergence line of
 the judge with its whitespace runs made one space, when the judge answered; `reply` when blocked; `handoff`, what
 the last implement round followed (the plan contract, then a `## findings` section with the findings of the last FIX
-round when there was one), when blocked or stopped; `memory`, the
+round when there was one), when blocked, stopped or escalated; `findings`, a list with the findings text of the last
+review, or an empty list when that text is empty, when stopped or escalated; `reason`, the reviewer's reason, when
+escalated; `memory`, the
 notes of the run memory in order as `#<k> <note>` lines, or `[]` when there are none, for every status; and `lessons`,
 the lessons of the harvest, for every status of a ship run that is not a campaign part.
 
-Blocked and stopped runs keep their branch, worktree and round commits. Delete them when you no longer need them.
+Blocked, stopped and escalated runs keep their branch, worktree and round commits. Delete them when you no longer need them.
 
 ## RPI
 
@@ -295,7 +300,7 @@ workflows thermoloop --repo ../calibre --item item.md
 ```
 
 `workflows thermoloop [<change>]`, the review loop, reviews a change and fixes it in rounds until the reviewer
-answers SHIP. It commits its fixes on the branch of the change and does not push. `--base` defaults to `main` and
+answers SHIP or ESCALATE. It commits its fixes on the branch of the change and does not push. `--base` defaults to `main` and
 `--rounds` to 3. As a child run, it also takes `overlay`, and gives it to its child runs: see [Child runs](#child-runs). The one optional argument says what the change is:
 
 - Nothing: the current branch, from the merge base of `--base` and `HEAD` to `HEAD`.
@@ -353,23 +358,32 @@ caller gave (the same in every round, empty without a caller), the findings of t
   without new changes still goes to review when earlier changes remain.
 
 The implement step logs the size of the round's change, `+<insertions> -<deletions> in <n> file(s)` or `no new
-changes`, and the review step logs `SHIP` or `FIX`. The review session gets the work item, the plan that the
+changes`, and the review step logs `SHIP`, `FIX` or `ESCALATE`. The review session gets the work item, the plan that the
 caller gave (none without a caller), the implementer's reply of the last round (none in round 1 without a caller), and the paths of
 the round's patches in the run directory, or in the `patches` folder that `ship` gives: `round-<n>.patch` from the start
 commit, and from round 2 `round-<n>-fix.patch` from the previous round. From round 2, the prompt also gets a `## scope`
 section: the review covers only the fix patch, and a finding is a part of the plan that is not done, a problem that the
-fix added, or a reproduced bug, so the rounds end. The review turn ends with SHIP or FIX through `respond`: SHIP when
-the review has no finding, FIX when it has one or more. On FIX, a second turn of the review session gives every finding
-with its fix, and the next round fixes all of them.
+fix added, or a reproduced bug, so the rounds end. The review prompt asks for the `path:line` of each finding with the
+text of that line quoted exactly, and says that cosmetic notes alone are not findings. The review turn ends with SHIP,
+FIX or ESCALATE through `respond`: SHIP when the review has no finding, FIX when it has one or more, ESCALATE when a
+finding needs a decision of a person that the work item and the plan do not give, or a change outside the work item.
+The verdict text says that a cosmetic note alone is not a finding and gets no FIX. On FIX before the last round, a
+second turn of the review session gives every finding with its fix, and the next round fixes all of them. On FIX in the
+last round, and on ESCALATE, the second turn gives every finding with its fix for a person, as no round fixes them; on
+ESCALATE, its answer also has `reason`, the decision or the change outside the work item that a person must give, in
+one line.
 
 On SHIP, the command prints `approved <subject> in <n> rounds, <commit>` and exits 0. A run that is not approved
-after `--rounds` rounds prints `stopped <subject> after <n> rounds` and exits 1. The memory works as in `ship`, in the store
-that `ship` gives, or in its own store without a caller. The result has `status` (`approved`, `blocked` or `stopped`),
+after `--rounds` rounds prints `stopped <subject> after <n> rounds` and the findings of the last review, and exits 1. On
+ESCALATE, the run prints `escalated <subject> after <n> rounds`, the reason and the findings, and exits 1, with no fix
+round. The memory works as in `ship`, in the store
+that `ship` gives, or in its own store without a caller. The result has `status` (`approved`, `blocked`, `stopped` or `escalated`),
 `change`, the main checkout of the repository and the output of `git branch --show-current` in the checkout of the
 review (no `change` on a detached HEAD), `rounds`,
 `handoff`, what the last implement round followed (the plan, then a `## findings` section with the findings of the last
-FIX round when there was one), when blocked or stopped, `memory`, and `reply` when blocked. Without a caller, the run
-ends with the harvest of `ship` at each end: approved, stopped or blocked. Its result then has `lessons`, and the report
+FIX round when there was one), when blocked, stopped or escalated, `findings`, the findings text of the last review,
+when stopped after the last round or escalated, `reason` when escalated, `memory`, and `reply` when blocked. Without a
+caller, the run ends with the harvest of `ship` at each end: approved, stopped, escalated or blocked. Its result then has `lessons`, and the report
 has a line for each lesson. A run that runs again in a worktree gives the lessons of that child run.
 
 ## Judge
@@ -491,7 +505,7 @@ terminal and in Pi they move under the part step when it comes.
 - When the campaign judge rejects the change, the campaign runs the child run [`thermoloop`](#thermoloop) once on the same
   change, with `start` at the start commit, the goal as `item`, `--rounds` and the run memory of the campaign. The
   first judge's findings do not go to the reviewer. Then it runs the child run `judge` again on the same change, also
-  when the thermoloop is `blocked` or `stopped`. The second judge gives the status, the score and the findings of the
+  when the thermoloop is `blocked`, `stopped` or `escalated`. The second judge gives the status, the score and the findings of the
   report and the result, and the commit of the first line is the branch head after the thermoloop. The line
   `  first judge <score>, thermoloop <status> after <n> round(s)` follows the first line, with the score of the first
   judge and the status and rounds of the thermoloop. When the first judge judges the change, no thermoloop runs.
@@ -549,7 +563,7 @@ terminal and in Pi they move under the part step when it comes.
   - `stop` prints `stopped <subject> at part <n>: <worktree>`, then the lesson lines, and exits 1.
     The commit of the part and the branch stay, and the result has no `rundown`.
   - Any other answer asks the same question again, after the line `Unknown answer: <answer>` and an empty line.
-- When a part is blocked or stopped, its fix round fails, leaves no change or ends with an unknown status, or the
+- When a part is blocked, stopped or escalated, its fix round fails, leaves no change or ends with an unknown status, or the
   answer to the question above is `reset`, the part fails. The run writes the change of the part, from
   the commit that the part started from to `HEAD`, as `item-<n>/item.patch` in the run directory. It checks that the
   commit that the part started from is the last shipped commit, or the start commit when no part shipped, and that
@@ -559,7 +573,7 @@ failed and was reset: its notes describe code that is gone` to the run memory. T
   `rundown` prompt with the inputs `goal`, `shipped` (the shipped parts, each one as `{ item, commit, divergence }`, as JSON), `item`, `status`
   (the ship status, or `shipped, judge rejected`, with `, <outcome>`
   of the fix round after it when the part had one), `reply` (the reply of the fix round's implementer after a fix round that has one), `handoff`, `findings` (the findings of the
-  fix round's judge when it gave some), `memory` (the notes of the run memory of the campaign, as `#<k> <note>` lines), `remaining` (the
+  fix round's judge when it gave some, or of the last review of a stopped or escalated part), `memory` (the notes of the run memory of the campaign, as `#<k> <note>` lines), `remaining` (the
   remaining parts, as JSON) and `patch` (the path of `item-<n>/item.patch`, when the part changed something). Empty inputs are left out. It answers through `respond` with a rundown, suggestions and proposed parts.
   The run asks the question of [Input](#input): the question summary, which is the rundown, after a fix round
   `Fix round: <outcome>` with one `- <finding>` line for each finding of the fix round's judge, `Suggestions:` with one

@@ -2,7 +2,8 @@
 // then `commitChange` and `judgeCommit`: the commit message turn, the squash, and the child run `judge.js` on the
 // squashed commit. A caller may give `memory`, the `ref` of a run memory to go on with. The engine renames the branch
 // from `subject` of the result, and sets its `change`. The ship is `shipped` when the judge says `judged`, else `rejected`, which exits 1
-// and keeps the commit. A judge that fails fails the ship, and a resume judges again. Every Git step is safe to repeat: a resume runs a step
+// and keeps the commit. A thermoloop that is `escalated` or `stopped` ends the ship with its status, its findings and,
+// when escalated, its reason. A judge that fails fails the ship, and a resume judges again. Every Git step is safe to repeat: a resume runs a step
 // again when its result was not saved.
 export const meta = {
 	description: "Ship one work item onto a new branch: research, plan, implement, review rounds, one squashed commit, and judge.",
@@ -11,7 +12,7 @@ export const meta = {
 		rounds: { type: "number", default: 3 },
 	},
 	worktree: true,
-	exit: { shipped: 0, rejected: 1, blocked: 1, stopped: 1 },
+	exit: { shipped: 0, rejected: 1, blocked: 1, stopped: 1, escalated: 1 },
 	outline: [
 		{ kind: "agent", role: "researcher", label: "research" },
 		{ kind: "agent", role: "planner", label: "plan" },
@@ -38,11 +39,14 @@ if (start === undefined) {
 const subject = subjectOf(item)
 const worktree = cwd
 
-// The result of a child run that did not get to the judge, with the report lines of ship.
-const unshipped = ({ status, rounds, reply, handoff, memory }) => {
-	const report = [`${status} ${subject} after ${rounds} rounds: ${worktree}`]
+// The result of a child run that did not get to the judge, with the report lines of ship. A thermoloop that ends on a
+// review gives the findings text of that review, and ship gives it as a list, as the judge's findings are.
+const unshipped = ({ status, rounds, reply, handoff, findings, reason, memory }) => {
+	const line = `${status} ${subject} after ${rounds} rounds: ${worktree}`
+	const report = status === "blocked" ? [line, reply] : status === "escalated" ? [line, reason] : [line]
+	const listed = findings === undefined ? undefined : [findings].filter((text) => text !== "")
 
-	return { status, rounds, reply, handoff, memory, report: status === "blocked" ? [...report, reply] : report }
+	return { status, rounds, reply, handoff, findings: listed, reason, memory, report }
 }
 
 const notes = await memory(args.memory)

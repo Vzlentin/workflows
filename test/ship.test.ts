@@ -229,8 +229,13 @@ describe("workflows ship", () => {
 		expect(review?.prompt).toContain(`\n\n## change\n${patch}\n\n## reply\nI fixed the typo in README.md.`);
 		expect(await readFile(patch, "utf8")).toContain("-Hello wrold\n+Hello world\n");
 		expect(review?.prompt).toMatch(
-			/\n\nWhen you are done, answer with respond: SHIP if your review has no finding, FIX if it has one or more\.$/,
+			/\n\nWhen you are done, answer with respond: SHIP if your review has no finding, FIX if it has one or more, ESCALATE if a finding needs a decision of a person that the work item and the plan do not give, or a change outside the work item\. A cosmetic note alone is not a finding: do not answer FIX for it\.$/,
 		);
+		// Each finding quotes its evidence, and a note of the memory or the reply settles no choice.
+		expect(review?.prompt).toContain(
+			"Give the evidence of each finding: its `path:line`, and the text of that line quoted exactly as it is in the code.",
+		);
+		expect(review?.prompt).not.toContain("Do not reopen a choice");
 		// From round 2, the review covers only the last fix.
 		expect(review?.prompt).not.toContain("## scope");
 		expect(run.model.find("review", 1)?.prompt).toContain(
@@ -340,6 +345,32 @@ export default function ({ events }) {
 		expect(run.model.calls.map((call) => call.kind)).toEqual(["research", "plan", "implement", "harvest"]);
 		expect(git(repo, "branch", "--list", `ship/${run.id}`)).toContain(`ship/${run.id}`);
 		expect(git(worktreeOf(run.id), "rev-parse", "HEAD")).toBe(start);
+	});
+
+	it("ends escalated with exit 1 when the reviewer escalates, with the reason and the findings, and no commit turn or judge", async () => {
+		const run = await workflows(["ship", "--json", "Fix the README typo"], {
+			cwd: repo,
+			script: { edits: [FIXED], verdicts: ["ESCALATE"] },
+		});
+
+		expect(run.code).toBe(1);
+		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
+		const reason = "Reason 1: the item does not say which word.";
+		expect(report).toEqual([`escalated Fix the README typo after 1 rounds: ${worktreeOf(run.id)}`, reason]);
+		expect(result).toMatchObject({
+			status: "escalated",
+			rounds: 1,
+			reason,
+			findings: ["Findings 1: replace wrold with world in README.md."],
+		});
+		expect(run.model.calls.map((call) => call.kind)).toEqual([
+			"research",
+			"plan",
+			"implement",
+			"review",
+			"findings",
+			"harvest",
+		]);
 	});
 
 	it("ends with the status of an rpi run that did not implement, and exits 1 for that undeclared status", async () => {
@@ -506,11 +537,13 @@ export default function ({ events }) {
 		expect(result.handoff).toBe(
 			"Problem: README.md says wrold.\n\n## findings\nFindings 1: replace wrold with world in README.md.",
 		);
+		expect(result.findings).toEqual(["Findings 2: replace wrold with world in README.md."]);
+		expect(result).not.toHaveProperty("reason");
 		expect(run.model.calls.map((call) => call.kind)).toEqual(
 			[
 				["research", "plan"],
 				["implement", "summarize", "review", "findings"],
-				["implement", "review", "harvest"],
+				["implement", "review", "findings", "harvest"],
 			].flat(),
 		);
 
@@ -534,6 +567,7 @@ export default function ({ events }) {
 			"#3 reviewer r1: Findings 1: one word changes.",
 			"#4 implementer r2: Implement 2: README.md had wrold.",
 			`#5 ${cut.replace("r1", "r2")}`,
+			"#6 reviewer r2: Findings 2: one word changes.",
 		]);
 		expect(git(worktreeOf(run.id), "log", "--format=%s")).toBe("implementer 2\nimplementer 1\ninitial");
 		expect(run.model.find("review")?.prompt).toContain("round-1.patch");

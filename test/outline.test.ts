@@ -223,7 +223,7 @@ describe("workflows outline", () => {
 					rounds: { type: "number", default: 3 },
 				},
 				placement: "worktree",
-				exit: { shipped: 0, rejected: 1, blocked: 1, stopped: 1 },
+				exit: { shipped: 0, rejected: 1, blocked: 1, stopped: 1, escalated: 1 },
 				outline: OUTLINES.ship,
 				usage:
 					"workflows ship [--rounds <n>] [--repo <repository>, none when --serves item:<id> gives it] [--base <branch>] [--branch <name>] [--prompts <folder>] [--agents <name>=<provider/id>:<thinking>,...] [--serves <label>, such as item:<id>] [<item.md> | <text>] [--background] [--json]",

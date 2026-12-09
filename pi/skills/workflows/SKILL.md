@@ -113,7 +113,8 @@ branch of the change. `result.code` is the exit code of the run, from the `meta.
 | --- | --- | --- |
 | ship | `shipped` | The branch (`value.change.branch`, and the report line `branch <name>`), the rounds, the judge score and `value.findings`. The change is one squashed commit, and the judge judged that commit and its message. |
 | ship | `rejected` | The judge rejected the squashed commit: at least one of its eight answers is FAIL. The commit and the branch stay. Give the branch and `value.findings`. |
-| ship | `stopped` | The review rounds ended without SHIP. Give the worktree (the path at the end of the first report line), the round patches in the run directory, and `value.handoff`, the handoff that the last round followed. |
+| ship | `stopped` | The review rounds ended without SHIP. Give the worktree (the path at the end of the first report line), the round patches in the run directory, `value.handoff`, the handoff that the last round followed, and `value.findings`, the findings of the last review. |
+| ship | `escalated` | The reviewer answered ESCALATE: a finding needs a decision of a person, or a change outside the work item. Give the worktree, `value.reason` (also the second report line), and `value.findings`, the findings of that review. Ask the user for the decision. |
 | ship, rpi, thermoloop | `blocked` | A round changed nothing. Give the worktree (for ship, the path at the end of the first report line) and `value.reply`, the implementer's reason. |
 | campaign | `done` | The branch, one line for each part with its commit and score, and the score and findings of the last campaign judge (`result.score` and `value.findings`). After a first rejected campaign judge, the second report line gives that score and the thermoloop status and rounds. |
 | campaign | `rejected` | The campaign judge rejected the change again after the thermoloop on the whole change. The commits and the branch stay. Give the same lines as for `done`. |
@@ -121,15 +122,16 @@ branch of the change. `result.code` is the exit code of the run, from the `meta.
 | campaign | `waiting` | A part failed, or is still rejected by its judge, and the campaign asks how to continue. See below. |
 | rpi | `implemented` | The commit `value.head` and the branch. |
 | thermoloop | `approved` | The reviewer answered SHIP. Give `value.rounds`, `value.change.branch` and the report line. `land` can land `value.change.branch`. |
-| thermoloop | `stopped` | The rounds ended without SHIP. Give `value.handoff`, and the last review (see below). |
+| thermoloop | `stopped` | The rounds ended without SHIP. Give `value.handoff` and `value.findings`, the findings of the last review. |
+| thermoloop | `escalated` | The reviewer answered ESCALATE. Give `value.reason` and `value.findings`, and ask the user for the decision. |
 | judge | `judged` | All eight answers are PASS. Give `result.score`, 1, and `value.findings`. |
 | judge | `rejected` | At least one answer is FAIL. Give `result.score`, the passing fraction of the eight answers, and `value.findings`. |
 | land | `landed` | The CI passed on the branch and on `main`. `main` is at `value.head` locally and on `origin`, and the branch is swept: its worktree and its local branch are gone. Give the first report line, and each `check failed:` line. |
 | land | `landed-red` | The branch is on `main`, but the CI of `main` failed or gave no result. Nothing is reverted. Give the first report line, which names the failed run. |
 | land | `refused` | The report line `refused at step <n>: <reason>`. Before step 5, `main` is untouched. Give that line. |
 
-Do not guess findings. No result field holds the last review: its `ask` returns only SHIP or FIX. To read its
-findings:
+Do not guess findings. A `stopped` or `escalated` result holds the findings of the last review in `value.findings`,
+and `value.handoff` holds those of the round before. To read a whole review and its verdict:
 
 1. `workflows log <runId>` gives the steps. The review rounds are the lines with the path `[ship/thermoloop]`.
    `workflows log <runId> <step>` gives the calls of one step, with the call name at the end of each line.

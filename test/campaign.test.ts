@@ -1000,6 +1000,21 @@ describe("workflows campaign", () => {
 		]);
 	});
 
+	it("resets an escalated part, and gives the rundown its status and the findings of its last review", async () => {
+		const run = await workflows(["campaign", GOAL], {
+			cwd: repo,
+			script: { items: [[FIRST]], edits: [FIXED], verdicts: ["ESCALATE"] },
+		});
+
+		expect(run.code).toBe(3);
+		expect(run.model.count("judge")).toBe(0);
+		expect(run.model.count("implement")).toBe(1);
+		const rundown = run.model.find("rundown")?.prompt;
+		expect(rundown).toContain("## status\nescalated\n");
+		expect(rundown).toContain("## findings\nFindings 1: replace wrold with world in README.md.");
+		expect(git(worktreeOf(run.id), "rev-parse", "HEAD")).toBe(start);
+	});
+
 	it("resumes in the second item and repeats no call of the first", async () => {
 		const first = await workflows(["campaign", GOAL], {
 			cwd: repo,
