@@ -106,18 +106,18 @@ export async function startTask(client: Client, host: string, input: ScriptInput
 
 		if (message.startsWith("Unknown task kind")) {
 			throw new Refused(
-				`${message}: the harness host started before it had the entry of workflows; stop it so it starts again with the entry (${hostOf(client, host)})`,
+				`${message}: the harness host started before it had the entry of workflows (the ${hostOf(client, host)})`,
 			);
 		}
 
-		if (message.startsWith("This host has version")) throw new Refused(`${message} (${hostOf(client, host)})`);
+		if (message.startsWith("This host has version")) throw new Refused(`${message} (the ${hostOf(client, host)})`);
 		throw new Refused(message);
 	}
 }
 
-/** The host `host` that `client` reached, with how to stop it. */
+/** The host `host` that `client` reached, by its socket path and pid. */
 function hostOf(client: Client, host: string): string {
-	return `the harness host ${host} has pid ${client.pid}: kill ${client.pid}`;
+	return `harness host at ${statePaths(host).socket}, pid ${client.pid}`;
 }
 
 /**
@@ -127,7 +127,7 @@ function hostOf(client: Client, host: string): string {
 export function checkVersion(client: Client, host: string, info: TaskInfo): void {
 	if (info.version === TASK.version) return;
 	throw new Refused(
-		`This host ran version ${info.version} of ${TASK.name}, not ${TASK.version}: stop the host so it starts again with the installed version (${hostOf(client, host)})`,
+		`The ${hostOf(client, host)}, ran version ${info.version} of ${TASK.name}, and this command has version ${TASK.version}`,
 	);
 }
 

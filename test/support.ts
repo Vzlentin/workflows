@@ -128,6 +128,9 @@ export function running(pid: number): boolean {
 	}
 }
 
+/** The socket path of the main harness host in the sandbox, built from `XDG_STATE_HOME`. */
+export const mainSocket = () => join(process.env.XDG_STATE_HOME!, "harness", "main", "host.sock");
+
 /** The host store of the host `host` in the sandbox. */
 export const storeOf = (host = "main") => join(statePaths(host).dir, "durable.sqlite");
 

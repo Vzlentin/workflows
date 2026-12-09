@@ -1499,8 +1499,14 @@ Runs saved before runs moved into the harness host stay in their run directories
 A host keeps the version of workflows that it loaded when it started. Each `start` request, of a new run or of a
 resume, gives the version of the workflows task, and a host with another version refuses it before it creates
 anything. The command then prints `workflows: This host has version <n> of workflows.run, not <m> (the harness host
-<host> has pid <pid>: kill <pid>)` and exits 1. A new run then has no run directory; a resumed run keeps its tasks as
-they were. When a command follows a task that it did not start, it checks the version of that task in the same way.
+at <socket>, pid <pid>)` and exits 1, where `<socket>` is the socket path of the host. A new run then has no run
+directory; a resumed run keeps its tasks as they were. When a command follows a task that it did not start, it checks
+the version of that task in the same way, and prints `workflows: The harness host at <socket>, pid <pid>, ran version
+<n> of workflows.run, and this command has version <m>`.
+
+The version gate of workflows.run stays exact until a `TASK.version` bump changes only the saved input or the
+checkpoint. That bump adds the first `migrate()` step. A bump that changes the saved call keys is not additive, because
+`migrate()` cannot reach them.
 
 Any other error reply of the host to `start`, such as a label that it refuses (see [Serves](#serves)), is a refusal too:
 the command prints `workflows: <reason of the host>` and exits 1, and a new run has no run directory.
@@ -2170,18 +2176,16 @@ directory, starts the host when none runs, asks it to start the run's task, and 
 `stop`, `show` and `save` read the `project` file, so they reach the run's host from any directory.
 
 - The host loads its entries when it starts: the `piDurable` entries of the packages in Pi's settings, and the entries
-  of harness's `entries.json`. Each command that can start a host sets the entry `workflows` there to `dist/entry.js`
-  of its install, or `src/entry.ts` of a checkout. The Pi extension sets it too when it loads, see [Pi](#pi). A
-  host that started with another version of workflows runs that
-  version until it restarts. A host that started before the entry was set refuses a start with
-  `workflows: Unknown task kind: workflows.run: the harness host started before it had the entry of workflows; stop it
-  so it starts again with the entry (the harness host <host> has pid <pid>: kill <pid>)`, and no run
-  directory stays. When the entry loads, it compares the version of its `@earendil-works/pi-durable` with the version of
-  the one that its harness resolves. When they differ, the load fails with `workflows uses
-  @earendil-works/pi-durable <version>, but its harness uses <version>; install equal versions of the @earendil-works
-  packages for harness and workflows`, and the host does not start: the command says `The harness host exited
-  with code 1; see <host.log>`, and the error is in `host.log`. A host inherits the environment of
-  the command that starts it, so `sh` and `ok` calls and the sessions' tools see that environment.
+  of harness's `entries.json`. Each command that can start a host sets the entry `workflows` there to `dist/entry.js` of
+  its install, or `src/entry.ts` of a checkout. The Pi extension sets it too when it loads, see [Pi](#pi). A host that
+  started with another version of workflows runs that version until it restarts. A host that started before the entry
+  was set refuses a start with `workflows: Unknown task kind: workflows.run: the harness host started before it had the
+  entry of workflows (the harness host at <socket>, pid <pid>)`, and no run directory stays. When the entry loads, it
+  compares the version of its `@earendil-works/pi-durable` with the version of the one that its harness resolves. When
+  they differ, the load fails with `workflows uses @earendil-works/pi-durable <version>, but its harness uses <version>;
+  install equal versions of the @earendil-works packages for harness and workflows`, and the host does not start: the
+  command says `The harness host exited with code 1; see <host.log>`, and the error is in `host.log`. A host inherits
+  the environment of the command that starts it, so `sh` and `ok` calls and the sessions' tools see that environment.
 - `sh` and `ok` run in the host's process. A host that stops, or crashes, stops its runs, and the host continues them
   when it starts again.
 - The sessions of a run are children of the run's task in harness's children library, keyed `wf:<run-id>/<call
@@ -2324,8 +2328,8 @@ change that breaks the rule fails with its path, such as `RECEIVED_REQUEST/prope
 The contracts that are TypeScript types only are not in the snapshot: `ScriptInput`, `Checkpoint`, `RunBundle`,
 `Worktree`, `OpenedSession` and the end wrapper of a task. These readers are not in the snapshot either: the progress
 line of `tool.ts`, which the `workflows` command of the same package writes; the `--json` output of the commands, which
-the same version reads; and the harness entry replies of `cli/repository.ts`, which harness owns. To update the snapshot after a change that only adds, run
-`WORKFLOWS_UPDATE_SCHEMAS=1 npx vp test test/contract-schema.test.ts`.
+the same version reads; and the harness entry replies of `cli/repository.ts`, which harness owns. To update the snapshot
+after a change that only adds, run `WORKFLOWS_UPDATE_SCHEMAS=1 npx vp test test/contract-schema.test.ts`.
 
 ## Pi
 

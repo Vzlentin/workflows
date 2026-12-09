@@ -22,15 +22,16 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type Cursor, createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { AnswerListener } from "@vzlentin/harness/answers";
-import { request } from "@vzlentin/harness/client";
+import { type Client, request } from "@vzlentin/harness/client";
 import { addHost } from "@vzlentin/harness/hosts";
-import type { Delivery } from "@vzlentin/harness/protocol";
+import type { Delivery, TaskInfo } from "@vzlentin/harness/protocol";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { LISTED } from "../src/cli/commands/list.ts";
 import { SHOWN, SHOWN_AGENTS } from "../src/cli/commands/show.ts";
 import { CtrlC } from "../src/cli/follow.ts";
+import { checkVersion, Refused } from "../src/cli/host.ts";
 import { programStatus } from "../src/cli/terminal/redraw.ts";
 import { CLI_COMMAND } from "../src/command.ts";
 import { newRunId } from "../src/launch/input.ts";
@@ -61,6 +62,7 @@ import {
 	untimed,
 	workflows,
 	logLine,
+	mainSocket,
 } from "./support.ts";
 
 let root: string;
@@ -310,7 +312,10 @@ async function otherDurableEntry(): Promise<string> {
 
 /** The line of a command that a host of the version `version` of the workflows task refused. */
 const refused = (version: number) =>
-	`workflows: This host has version ${version} of workflows.run, not ${TASK.version} (the harness host main has pid ${process.pid}: kill ${process.pid})`;
+	`workflows: This host has version ${version} of workflows.run, not ${TASK.version} (the harness host at ${mainSocket()}, pid ${process.pid})`;
+
+/** The words of a skew procedure, which no refusal gives. */
+const SKEW_PROCEDURE = /kill|stop the host|stop it/;
 
 describe("runs in the harness host", () => {
 	it("goes on in the host after Ctrl+C, and resume follows the same task from the start of its execution", async () => {
@@ -672,6 +677,17 @@ describe("runs in the harness host", () => {
 		} finally {
 			await setEntries();
 		}
+	});
+
+	it("refuses a task that the host ran with another version, and names the host by its socket and pid", () => {
+		// SAFETY: `checkVersion` reads only `pid` of the client and `version` of the task info.
+		const check = () => checkVersion({ pid: 4242 } as Client, "main", { version: TASK.version - 1 } as TaskInfo);
+
+		expect(check).toThrow(Refused);
+		expect(check).toThrow(
+			`The harness host at ${mainSocket()}, pid 4242, ran version ${TASK.version - 1} of workflows.run, and this command has version ${TASK.version}`,
+		);
+		expect(check).not.toThrow(SKEW_PROCEDURE);
 	});
 
 	it("refuses a host that runs another version of workflows, which starts no task", async () => {
