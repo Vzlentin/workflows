@@ -743,12 +743,13 @@ workflows land <change> --wait 600
 the ID of a completed root run of any workflow in the host store. Neither the workflow nor the status of the run
 matters. It runs these steps in order, with `git -C` in the repository of the change:
 
-1. Find the change, in this order. A number is a PR: `gh pr view <n> --json number,headRefName,isCrossRepository`
+1. Find the change, in this order. A run ID comes first: `pastRuns(null, { runs: [<change>] })` gives the run, and
+   `result.change` its repository and branch, so the current directory need not be in a Git repository. Else a
+   number is a PR: `gh pr view <n> --json number,headRefName,isCrossRepository`
    gives the branch `prBranch(pr)`, `pr/<n>` for a PR from another repository, else its head branch. `land` does not
    fetch the PR, so its branch must already be local. Else a local branch of the main checkout of the current
    directory is that branch. For both, the repository is that main checkout, the first entry of `git worktree list`.
-   Else the change is a run ID: `pastRuns(null, { runs: [<change>] })` gives the run, and `result.change` its
-   repository and branch. It refuses a value that is none of these (`<change> is no PR number, no branch of
+   It refuses a value that is none of these (`<change> is no PR number, no branch of
    <repository> and no completed run`), and a run with no `result.change` or an empty branch in it (`the run <run-id>
    has no change`, such as a run on a detached HEAD, or a run that an earlier version saved). It refuses the branch
    `main` (`the branch is main`) and a branch that the repository does not have (`the branch <branch> is not in
@@ -760,14 +761,17 @@ matters. It runs these steps in order, with `git -C` in the repository of the ch
    runs `git fetch -q origin`, and refuses when `main` differs from `origin/main`, except when `origin/main` is already
    the head of the branch and `main` is an ancestor of it, as after a step 5 that stopped between its push and its
    merge. When the branch is behind `main`, it rebases the branch onto the SHA of `main` in a detached worktree of its
-   own, `<git common dir>/workflows-land`, never in the worktree of the user. Then it moves the branch to the new head:
+   own, `<git common dir>/workflows-land-<run ID>` with the ID of the land run, never in the worktree of the user. Then it moves the branch to the new head:
    `git reset -q --keep <new head>` in the linked worktree that has the branch, else
    `git update-ref refs/heads/<branch> <new head> <old head>`. It removes its worktree in both cases. A rebase with a
    conflict refuses (`<branch> conflicts with main in <file>, ...`), and leaves the branch and its worktree as they
-   were. The rebase is one command, safe to repeat: it first removes a leftover `workflows-land` worktree, and does
+   were. The rebase is one command, safe to repeat: it first removes a leftover worktree at its path, and does
    nothing when the branch already contains `main`. Steps 3 to 10, the report and `head` of the result then use the
    new head.
-3. `git push -q origin <head>:refs/heads/<branch>`.
+3. Run the pre-land hooks of the main checkout, which is on `main`: `.workflows/pre-land.mjs` with `node`, then
+   `.workflows/pre-land.sh` with `sh`, each one that exists, in the main checkout, with the branch and the full head
+   as arguments. A hook that fails refuses (`the pre-land hook .workflows/<file> failed: <output>`), before anything
+   is pushed. Then `git push -q origin <head>:refs/heads/<branch>`.
 4. Wait for the CI of the branch, then refuse when it did not pass.
 5. `git push -q origin <head>:refs/heads/main`, then `git merge -q --ff-only <head>` in the main checkout. The push
    comes first, so that a rejected push leaves `main` untouched on both sides. When `main` is already the head, both
@@ -784,11 +788,14 @@ matters. It runs these steps in order, with `git -C` in the repository of the ch
    [Sweep](#sweep)), unless the local branch is already gone. It removes the worktree that has the branch and the
    local branch, and marks each run of the branch `landed`. Its stderr does not change the report.
 10. Check the repository: `core.bare` is not true, `main` equals `main` on `origin`, and the branch is gone locally, as
-   a remote-tracking branch and on `origin`.
+   a remote-tracking branch and on `origin`. When `git ls-remote` cannot read a ref on `origin`, the check of that
+   ref adds `check failed: cannot read <ref> on origin: <error>` in place of its own line.
 
 A CI wait is one shell command in the main checkout. Every 15 seconds it runs
 `gh run list --commit <head> --branch <branch> --json databaseId,workflowName,status,conclusion,url`, until the list
-is not empty and each run has the status `completed`, or until `--wait` seconds have passed (default 1800). The CI
+is not empty and each run has the status `completed`, or until `--wait` seconds have passed (default 1800). `node`
+parses the JSON of the list for this test, so a list that does not parse is not complete. A stop of the run ends the
+command, also during its sleep. The CI
 passes when each run ends with `success`, `skipped` or `neutral`. Otherwise its reason is `no CI run for <short> on
 <branch> after <wait> s`, `CI failed on <branch> at <short>: <workflow> <url>, ...` with each failed run, or `the CI
 of <branch> at <short> did not finish in <wait> s: <workflow> <url>, ...`, where `<short>` is the short head. No CI is
@@ -804,7 +811,7 @@ the CI wait or `the CI of main is unknown: <error>` when `gh` fails, and `land` 
 `check failed: <what>`, such as `check failed: sweep <branch>: <error>`, and do not change the status. `landed` exits 0; `landed-red` and `refused` exit 1.
 
 `land` never squashes, never merges through a pull request and never force-pushes: each commit of the branch reaches
-`main`, rebased onto it when the branch is behind. It lands one change, and starts no review and no judge. Each step is
+`main`, rebased onto it when the branch is behind. It lands one change, and starts no review and no judge, and reads no judge result. Each step is
 safe to repeat, so `workflows resume <run-id>` of a land run that stopped at any step ends in the same state.
 
 ## Sessions

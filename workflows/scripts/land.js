@@ -1,18 +1,20 @@
-// `workflows land <change>` lands a change on `main`, with no model call. The change is a PR number, a local branch of
-// the main checkout of the current directory, or the ID of a completed root run, whose `change` gives the repository
-// and the branch. 1. find the repository, the branch and the worktree that has it, through `gh pr view`, `pastRuns`
-// and `git worktree list`; 2. switch the main checkout to `main` when it is on the branch, and check that it is clean
-// and on `main`, and that `main` equals `origin/main` after a fetch, then rebase the branch onto `main` when it is
-// behind, in a detached worktree of its own, and refuse when the rebase has a conflict; 3. push the branch; 4. wait for
-// its CI; 5. push the head to `main` on `origin`, then fast-forward `main` in the main checkout; 6. delete the branch
-// on `origin`; 7. for a change that a run ID gives, report the head as `commit:<sha>` for
-// the first task of the run, so the host acts on the labels of the run; 8. wait for the CI of `main`; 9. sweep
-// the branch with `workflows sweep <branch> --yes` in the repository; 10. check the repository. A failed step from 1 to 6
-// refuses, with the step and the reason in one line, and changes nothing after it: a refusal before step 5 leaves
-// `main` untouched on both sides. A failed step 7 is a `check failed` line. A red `main` gives `landed-red`, and
-// nothing is reverted. Each CI wait is one shell command that reads `gh run list` every 15 s, bounded by `--wait`
-// seconds (default 1800). It never squashes, never merges through a pull request and never force-pushes. Every Git
-// step is safe to repeat: a resume runs a step again when its result was not saved, and finds it done.
+// `workflows land <change>` lands a change on `main`, with no model call. The change is the ID of a completed root run,
+// whose `change` gives the repository and the branch, a PR number, or a local branch of the main checkout of the
+// current directory. 1. find the repository, the branch and the worktree that has it, through `pastRuns`,
+// `gh pr view` and `git worktree list`; 2. switch the main checkout to `main` when it is on the branch, and check that
+// it is clean and on `main`, and that `main` equals `origin/main` after a fetch, then rebase the branch onto `main`
+// when it is behind, in a detached worktree of its own, and refuse when the rebase has a conflict; 3. run the pre-land
+// hooks `.workflows/pre-land.mjs` and `.workflows/pre-land.sh` of the main checkout that exist, then push the branch;
+// 4. wait for its CI; 5. push the head to `main` on `origin`, then fast-forward `main` in the main checkout; 6. delete
+// the branch on `origin`; 7. for a change that a run ID gives, report the head as `commit:<sha>` for the first task of
+// the run, so the host acts on the labels of the run; 8. wait for the CI of `main`; 9. sweep the branch with
+// `workflows sweep <branch> --yes` in the repository; 10. check the repository. A failed step from 1 to 6 refuses, with
+// the step and the reason in one line, and changes nothing after it: a refusal before step 5 leaves `main` untouched
+// on both sides. A failed step 7 is a `check failed` line. A red `main` gives `landed-red`, and nothing is reverted.
+// Each CI wait is one shell command that reads `gh run list` every 15 s and parses it with `node`, bounded by `--wait`
+// seconds (default 1800). It reads no judge result. It never squashes, never merges through a pull request and never
+// force-pushes. Every Git step is safe to repeat: a resume runs a step again when its result was not saved, and finds
+// it done.
 export const meta = {
 	description: "Land a change (a branch, a PR number or a run ID) on main: rebase its branch onto main when it is behind, push its branch, wait for its CI, fast-forward main, push main, and sweep the branch.",
 	args: {
@@ -38,31 +40,33 @@ function begin(n, name) {
 	phase(name)
 }
 
-// Step 1, first part: the change of `arg`, `{ repository, branch, key }`, where `key` is the start key of a run. A PR
-// number gives the local branch of the PR, and a local branch of the main checkout gives itself, both in the main
-// checkout of the current directory; else `arg` is a run ID, and its `change` gives both. Throws the reason of a
-// refusal when `arg` is none of these, or names a run with no change.
+// Step 1, first part: the change of `arg`, `{ repository, branch, key }`, where `key` is the start key of a run. A run
+// ID gives the `change` of the run, so the current directory need not be in Git; else a PR number gives the local
+// branch of the PR, and a local branch of the main checkout gives itself, both in the main checkout of the current
+// directory. Throws the reason of a refusal when `arg` is none of these, or names a run with no change.
 async function changeOfArg() {
+	const past = await pastRuns(null, { runs: [arg] }).then(
+		(runs) => runs[0],
+		() => undefined,
+	)
+
+	if (past !== undefined) {
+		// The engine keeps `change` of a result only as an object of strings, and a result that is not an object has none.
+		const change = past.result?.change
+
+		// A run on a detached HEAD, or saved by an older version, has no `change`.
+		if (change === undefined || change.branch === "") throw new Error(`the run ${arg} has no change`)
+
+		return { repository: change.repository, branch: change.branch, key: past.key }
+	}
+
 	const repository = (await worktrees())[0].path
 
 	if (/^\d+$/.test(arg)) return { repository, branch: prBranch(await prOf(arg, "number,headRefName,isCrossRepository")) }
 
 	if (await isBranch(arg, repository)) return { repository, branch: arg }
-	let past
 
-	try {
-		past = (await pastRuns(null, { runs: [arg] }))[0]
-	} catch {
-		throw new Error(`${arg} is no PR number, no branch of ${repository} and no completed run`)
-	}
-
-	// The engine keeps `change` of a result only as an object of strings, and a result that is not an object has none.
-	const change = past.result?.change
-
-	// A run on a detached HEAD, or saved by an older version, has no `change`.
-	if (change === undefined || change.branch === "") throw new Error(`the run ${arg} has no change`)
-
-	return { repository: change.repository, branch: change.branch, key: past.key }
+	throw new Error(`${arg} is no PR number, no branch of ${repository} and no completed run`)
 }
 
 // Step 1, second part: the change `target` with its main checkout and its head, `{ ...target, main, checkout, head,
@@ -101,20 +105,22 @@ async function described(repository, head) {
 }
 
 // The CI runs of the commit `head` on `ref`, from `gh run list` in `checkout`: one blocking shell command that reads
-// them every 15 s until the list is not empty and every run is completed, or until `bound` seconds have passed. Returns
-// the reason that the CI is red, with the short head `short`, or undefined when it passed.
+// them every 15 s until `node` parses them as a list that is not empty and whose runs are all completed, or until
+// `bound` seconds have passed. A stop of the call ends the shell, also during its sleep. Returns the reason that the
+// CI is red, with the short head `short`, or undefined when it passed.
 async function ciOf(checkout, ref, head, short) {
 	const output = await sh([
 		"sh",
 		"-c",
-		`cd "$1" || exit
+		`trap 'exit 143' TERM INT
+cd "$1" || exit
 end=$(($(date +%s) + $4))
 while :; do
 	runs=$(gh run list --commit "$2" --branch "$3" --json databaseId,workflowName,status,conclusion,url) || exit
-	if printf '%s' "$runs" | grep -q '"status"' && ! printf '%s' "$runs" | grep -Eo '"status": *"[^"]*"' | grep -qv '"completed"'; then break; fi
+	if printf '%s' "$runs" | node -e 'const runs = JSON.parse(require("fs").readFileSync(0, "utf8")); process.exit(Array.isArray(runs) && runs.length > 0 && runs.every((run) => run.status === "completed") ? 0 : 1)' 2>/dev/null; then break; fi
 	left=$((end - $(date +%s)))
 	[ "$left" -gt 0 ] || break
-	sleep $((left < 15 ? left : 15))
+	sleep $((left < 15 ? left : 15)) & wait $!
 done
 printf '%s\\n' "$runs"`,
 		"ci",
@@ -169,7 +175,8 @@ async function checkMain({ repository, branch, main, head, short }) {
 	return ahead ? undefined : local
 }
 
-// Step 2, second part: rebases the branch onto `onto` in a detached worktree at `<git common dir>/workflows-land`, then
+// Step 2, second part: rebases the branch onto `onto` in a detached worktree at
+// `<git common dir>/workflows-land-<run ID>`, so that two land runs never share it, then
 // moves the branch to the new head, with `reset --keep` in its linked worktree, else with `update-ref` guarded by the
 // old head. Returns the new head, `{ head, short, subject }`. One command, safe to repeat: it first removes a leftover
 // worktree of a land that stopped, and gives the head of the branch when the branch already contains `onto`. Throws
@@ -180,7 +187,7 @@ async function rebase({ repository, branch, checkout, head }, onto) {
 	const output = await sh([
 		"sh",
 		"-c",
-		`tmp=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)/workflows-land || exit
+		`tmp=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)/workflows-land-$6 || exit
 if [ -e "$tmp" ]; then git -C "$1" worktree remove --force "$tmp" || rm -rf "$tmp" || exit; git -C "$1" worktree prune || exit; fi
 if git -C "$1" merge-base --is-ancestor "$3" "refs/heads/$2"; then exec git -C "$1" rev-parse "refs/heads/$2"; fi
 git -C "$1" worktree add -q --detach "$tmp" "$4" || exit
@@ -201,6 +208,7 @@ printf '%s\n' "$new"`,
 		onto,
 		head,
 		checkout,
+		runId,
 	])
 
 	const [first, ...files] = output.split("\n")
@@ -210,10 +218,42 @@ printf '%s\n' "$new"`,
 	return described(repository, first)
 }
 
-// Steps 3 to 6: pushes the branch, waits for its CI, lands the head on `main` and deletes the branch on `origin`.
-// Throws the reason of a refusal.
+// Step 3, first part: runs `.workflows/pre-land.mjs` with `node`, then `.workflows/pre-land.sh` with `sh`, each one
+// that exists, in the main checkout, which is on `main`, with the branch and the full head as arguments. Throws
+// `the pre-land hook .workflows/<file> failed: <output>` when a hook fails, before anything is pushed.
+async function preLand({ repository, branch, head }) {
+	for (const [runner, file] of [
+		["node", "pre-land.mjs"],
+		["sh", "pre-land.sh"],
+	]) {
+		const output = await sh(
+			[
+				"sh",
+				"-c",
+				'cd "$1" || exit; [ -f ".workflows/$2" ] || exit 0; exec "$3" ".workflows/$2" "$4" "$5"',
+				"pre-land",
+				repository,
+				file,
+				runner,
+				branch,
+				head,
+			],
+			{ settle: true },
+		)
+
+		if (output.error === undefined) continue
+
+		const said = output.error.replace(/^sh -c failed: ?/, "")
+
+		throw new Error(`the pre-land hook .workflows/${file} failed: ${oneLine(said)}`)
+	}
+}
+
+// Steps 3 to 6: runs the pre-land hooks, pushes the branch, waits for its CI, lands the head on `main` and deletes the
+// branch on `origin`. Throws the reason of a refusal.
 async function land({ repository, branch, head, short }) {
 	begin(3, `push ${branch}`)
+	await preLand({ repository, branch, head })
 	await sh(["git", "-C", repository, "push", "-q", "origin", `${head}:refs/heads/${branch}`])
 
 	begin(4, `CI of ${branch}`)
@@ -244,12 +284,15 @@ async function land({ repository, branch, head, short }) {
 	])
 }
 
-// The commit of `ref` on `origin`, from `git ls-remote` in `checkout`: empty when `origin` has no `ref`, undefined
-// when `ls-remote` fails.
-async function onOrigin(checkout, ref) {
+// The check of `ref` on `origin`, from `git ls-remote` in `checkout`: `check failed: cannot read <ref> on origin:
+// <error>` when `ls-remote` fails, `line` when the commit of `ref` on `origin` is not `expected` (empty when `origin`
+// has no `ref`), else undefined.
+async function originCheck(checkout, ref, expected, line) {
 	const listed = await sh(["git", "-C", checkout, "ls-remote", "origin", ref], { settle: true })
 
-	return listed.error === undefined ? listed.split(/\s/)[0] : undefined
+	if (listed.error !== undefined) return `check failed: cannot read ${ref} on origin: ${oneLine(listed.error)}`
+
+	return listed.split(/\s/)[0] === expected ? undefined : line
 }
 
 let change
@@ -328,15 +371,22 @@ const bare = await sh(["git", "-C", repository, "config", "--get", "--bool", "co
 if (bare === "true") failures.push(`check failed: core.bare is true in ${repository}`)
 
 const mainHere = await sh(["git", "-C", repository, "rev-parse", "refs/heads/main"], { settle: true })
-const mainThere = await onOrigin(repository, "refs/heads/main")
+const mainThere = await originCheck(repository, "refs/heads/main", mainHere, "check failed: main differs from main on origin")
 
-if (mainThere === undefined || mainHere !== mainThere) failures.push("check failed: main differs from main on origin")
+if (mainThere !== undefined) failures.push(mainThere)
 
 const local = await isBranch(branch, repository)
 const tracked = await ok(["git", "-C", repository, "show-ref", "--verify", "--quiet", `refs/remotes/origin/${branch}`])
 
 if (local || tracked) failures.push(`check failed: the branch ${branch} stays in ${repository}`)
 
-if ((await onOrigin(repository, `refs/heads/${branch}`)) !== "") failures.push(`check failed: the branch ${branch} stays on origin`)
+const branchThere = await originCheck(
+	repository,
+	`refs/heads/${branch}`,
+	"",
+	`check failed: the branch ${branch} stays on origin`,
+)
+
+if (branchThere !== undefined) failures.push(branchThere)
 
 return { status: landed.status, head: short, change, report: [landed.line, ...failures] }

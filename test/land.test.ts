@@ -3,7 +3,18 @@ import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { reportedEvents } from "./labels-entry.ts";
-import { fake, gateGit, git, LABELS_ENTRY, repository, sandbox, setEntries, workflows, worktreeAt } from "./support.ts";
+import {
+	fake,
+	gateGit,
+	git,
+	LABELS_ENTRY,
+	realGit,
+	repository,
+	sandbox,
+	setEntries,
+	workflows,
+	worktreeAt,
+} from "./support.ts";
 
 let root: string;
 let repo: string;
@@ -96,15 +107,65 @@ async function reviewed(
 	return { id: run.id ?? "", code: run.code, head, short: git(repo, "rev-parse", "--short", head) };
 }
 
+/** `workflows land <change>` from `cwd` with a CI wait of `wait` s, and its run ID, exit code and result. */
+async function landRun(change: string, { wait = 1, cwd = repo } = {}) {
+	const run = await workflows(["land", change, "--wait", String(wait), "--json"], { cwd });
+
+	return { id: run.id ?? "", code: run.code, result: JSON.parse(run.stdout[1] ?? "{}").value };
+}
+
 /** `workflows land <change>` with a CI wait of 1 s, and its exit code and result. */
 async function land(change: string) {
-	const run = await workflows(["land", change, "--wait", "1", "--json"], { cwd: repo });
+	const { code, result } = await landRun(change);
 
-	return { code: run.code, result: JSON.parse(run.stdout[1] ?? "{}").value };
+	return { code, result };
+}
+
+/**
+ * Writes a fake `gh` whose `run list` for the branch gives `first` on its first call and `GREEN` after it, and for
+ * `main` gives `GREEN`. Each `run list` call for the branch adds a line to `gh-branch.log`.
+ */
+async function ciThen(first: string): Promise<void> {
+	await writeFile(join(root, "ci-first.json"), first);
+	await fake(
+		root,
+		"gh",
+		`[ "$1 $2" = "run list" ] || exit 1
+case "$*" in
+*"--branch main "*) echo '${GREEN}'; exit ;;
+esac
+if [ -f "${root}/gh-branch.log" ]; then echo '${GREEN}'; else cat "${root}/ci-first.json"; fi
+echo call >> "${root}/gh-branch.log"
+`,
+	);
+}
+
+const branchCalls = async () =>
+	(await readFile(join(root, "gh-branch.log"), "utf8")).split("\n").filter(Boolean).length;
+
+/**
+ * Writes `bin/git` of the sandbox, which adds each command line to `git.log`, fails the command line `failing` with
+ * `fatal: origin is unreachable`, and runs Git for any other one.
+ */
+async function logGit(failing = ""): Promise<void> {
+	await fake(
+		root,
+		"git",
+		`echo "$*" >> "${root}/git.log"
+if [ "$*" = "${failing}" ]; then echo "fatal: origin is unreachable" >&2; exit 128; fi
+exec "${realGit()}" "$@"
+`,
+	);
+}
+
+/** Commits the pre-land hook `.workflows/<file>` with `body` on `main`, and pushes `main`. */
+async function hook(file: string, body: string): Promise<void> {
+	await commitOnMain(join(".workflows", file), body);
 }
 
 /** Commits `file` with `text` on `main` in the main checkout, pushes `main`, and returns the commit. */
 async function commitOnMain(file: string, text: string): Promise<string> {
+	await mkdir(join(repo, file, ".."), { recursive: true });
 	await writeFile(join(repo, file), text);
 	git(repo, "add", file);
 	git(repo, "commit", "-q", "-m", `change ${file}`);
@@ -437,5 +498,116 @@ describe("workflows land", () => {
 			[`landed ${SUBJECT} ${run.short}, CI passed on the branch and on main`],
 		]);
 		expectLanded(run);
+	});
+	it("waits for a run whose status JSON has spaces that grep missed, and lands it", async () => {
+		await ciThen(
+			'[{"databaseId":1,"workflowName":"CI","status" : "in_progress","conclusion":"","url":"https://ci/1"}]',
+		);
+		const run = await shipped();
+
+		const landed = await landRun(run.id, { wait: 3 });
+		expect([landed.code, landed.result.status]).toEqual([0, "landed"]);
+		expect(await branchCalls()).toBe(2);
+		expectLanded(run);
+	});
+
+	it("stops the CI wait at once when every run is completed, also with a nested status", async () => {
+		await ciThen(
+			'[{"databaseId":1,"workflowName":"CI","status":"completed","conclusion":"success","url":"https://ci/1","steps":[{"status":"queued"}]}]',
+		);
+		const run = await shipped();
+
+		const landed = await landRun(run.id, { wait: 3 });
+		expect([landed.code, landed.result.status]).toEqual([0, "landed"]);
+		expect(await branchCalls()).toBe(1);
+	});
+
+	it("rebases in a worktree of its own run", async () => {
+		const run = await shipped();
+		await commitOnMain("other.txt", "other\n");
+		await logGit();
+
+		const landed = await landRun(run.id);
+		expect([landed.code, landed.result.status]).toEqual([0, "landed"]);
+		const path = join(await realpath(repo), ".git", `workflows-land-${landed.id}`);
+		expect(await readFile(join(root, "git.log"), "utf8")).toContain(`worktree add -q --detach ${path} `);
+		expect(existsSync(path)).toBe(false);
+	});
+
+	it("names a ref that it cannot read on origin in the check, and keeps the status", async () => {
+		const run = await shipped();
+		await logGit(`-C ${await realpath(repo)} ls-remote origin refs/heads/main`);
+
+		const landed = await land(run.id);
+		expect([landed.code, landed.result.report]).toEqual([
+			0,
+			[
+				`landed ${SUBJECT} ${run.short}, CI passed on the branch and on main`,
+				"check failed: cannot read refs/heads/main on origin: git -C failed: fatal: origin is unreachable",
+			],
+		]);
+		expectLanded(run);
+	});
+
+	it("refuses at step 3 when the pre-land hook fails, and pushes nothing", async () => {
+		await hook("pre-land.sh", "echo lint failed\nexit 1\n");
+		const run = await shipped();
+		const before = mains();
+
+		const refused = await land(run.id);
+		expect([refused.code, refused.result.status]).toEqual([1, "refused"]);
+		expect(refused.result.report).toEqual([
+			"refused at step 3: the pre-land hook .workflows/pre-land.sh failed: lint failed",
+		]);
+		expect(mains()).toEqual(before);
+		expect(git(origin, "branch", "--list", run.branch)).toBe("");
+		expect(await ghLog()).toBe("");
+	});
+
+	it("runs the .mjs then the .sh pre-land hook on main with the branch and the head, before the push", async () => {
+		const log = join(root, "hooks.log");
+		await hook(
+			"pre-land.mjs",
+			`import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(log)}, \`mjs \${process.argv.slice(2).join(" ")}\\n\`);\n`,
+		);
+		await hook(
+			"pre-land.sh",
+			`echo "sh $1 $2 $(git branch --show-current) [$(git ls-remote origin "refs/heads/$1")]" >> "${log}"\n`,
+		);
+		const run = await shipped();
+
+		const landed = await land(run.id);
+		expect([landed.code, landed.result.status]).toEqual([0, "landed"]);
+		expect(await readFile(log, "utf8")).toBe(`mjs ${run.branch} ${run.head}\nsh ${run.branch} ${run.head} main []\n`);
+		expectLanded(run);
+	});
+
+	it("lands a run ID from a directory outside Git", async () => {
+		const run = await shipped();
+
+		const landed = await landRun(run.id, { cwd: root });
+		expect([landed.code, landed.result.status, landed.result.change]).toEqual([
+			0,
+			"landed",
+			{ repository: await realpath(repo), branch: run.branch },
+		]);
+		expectLanded(run);
+	});
+
+	it("lands a run that a judge rejected: it reads no judge result", async () => {
+		await commitOnMain(
+			join(".workflows", "scripts", "judged.js"),
+			`export const meta = { worktree: true, exit: { rejected: 1 } }
+await sh("echo feature > feature.txt && git add feature.txt && git commit -q -m '${SUBJECT}'")
+return { status: "rejected", subject: "${SUBJECT}", score: 0.5, findings: ["q1 FAIL"] }`,
+		);
+		const judged = await workflows(["judged", "--json"], { cwd: repo });
+		expect(judged.code).toBe(1);
+		const { branch } = JSON.parse(judged.stdout[1] ?? "{}").value.change;
+		const head = git(repo, "rev-parse", branch);
+
+		const landed = await land(judged.id ?? "");
+		expect([landed.code, landed.result.status]).toEqual([0, "landed"]);
+		expectLanded({ id: judged.id ?? "", branch, head });
 	});
 });

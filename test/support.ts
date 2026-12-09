@@ -74,6 +74,11 @@ export async function fake(root: string, name: string, body: string): Promise<vo
 	await chmod(file, 0o755);
 }
 
+/** The path of the Git that the sandbox's `bin/git` wraps, from the environment of this process at its start. */
+export function realGit(): string {
+	return execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8", env: ENVIRONMENT }).trim();
+}
+
 /**
  * Writes `bin/git` of the sandbox `root`, which runs Git. After `git <command>` succeeds, it waits until the gate opens
  * or the sandbox is gone. `reached` waits until Git waits at the gate, and `open` opens it. The wait does not depend on
@@ -83,7 +88,7 @@ export async function gateGit(
 	root: string,
 	command: string,
 ): Promise<{ reached: () => Promise<void>; open: () => Promise<void> }> {
-	const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8", env: ENVIRONMENT }).trim();
+	const real = realGit();
 	const gate = join(root, "gate");
 
 	await fake(
