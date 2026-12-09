@@ -8,7 +8,6 @@ import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import type {
-	DocumentId,
 	DocumentReader,
 	JsonObject,
 	SessionDocFamilyToken,
@@ -27,7 +26,7 @@ import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import type { ScriptInput } from "../launch/input.ts";
 import { CALL_KIND, CALL_RECORD, childOf, type SavedCall } from "../run/calls.ts";
-import { callPrefix } from "../run/keys.ts";
+import { ownedBy } from "../run/keys.ts";
 import { allPages, isOfRun, type RunTask, rootRuns, runIdOf, runStatus } from "../run/past.ts";
 import { PROGRESS_EVENT, PROGRESS_KIND, type ProgressEvent } from "../run/progress.ts";
 import { TASK } from "../run/version.ts";
@@ -44,8 +43,6 @@ process.emitWarning = () => {};
 const sqlite = process.getBuiltinModule("node:sqlite");
 
 process.emitWarning = emitWarning;
-
-const DOCUMENT_ROW = Type.Object({ id: Type.Number(), key_value: Type.String() });
 
 /** How long a read waits for the lock of the host's commit. */
 const BUSY_TIMEOUT_MS = 60_000;
@@ -145,29 +142,6 @@ class ReadOnlyDatabase implements SqliteDatabase {
 		this.#transactions = result.catch(() => undefined);
 
 		return result;
-	}
-
-	/**
-	 * The current session documents of the kind `kind` whose key starts with `prefix`, as key and document ID, in
-	 * document ID order. It reads the index of document addresses, and no document record.
-	 */
-	sessionDocuments(kind: string, prefix: string): Array<{ key: string; id: DocumentId }> {
-		// The storage keeps the kind and the key as JSON strings. Escapes go character by character, so the JSON of
-		// `prefix` without its closing quote is a prefix of the JSON of each key that starts with `prefix`.
-		const start = JSON.stringify(prefix).slice(0, -1);
-		const end = start.slice(0, -1) + String.fromCharCode(start.charCodeAt(start.length - 1) + 1);
-
-		const rows = this.#statement(
-			"SELECT id, key_value FROM documents WHERE kind = ? AND scope_kind = 'session' AND owner_id = 0 AND family = 1 AND key_value >= ? AND key_value < ? AND retired_at IS NULL ORDER BY id",
-		).all(JSON.stringify(kind), start, end);
-
-		return rows.flatMap((row) => {
-			if (!Value.Check(DOCUMENT_ROW, row)) return [];
-			const key: unknown = JSON.parse(row.key_value);
-
-			// SAFETY: `id` is the ID of a document that pi-durable wrote in this store.
-			return Value.Check(Type.String(), key) ? [{ key, id: row.id as DocumentId }] : [];
-		});
 	}
 
 	async close(): Promise<void> {
@@ -419,15 +393,23 @@ export async function progressEvents(store: Store, id: string): Promise<readonly
 }
 
 /**
- * The call records of the run `runId` and of its child runs, by key, in document order for each run. It lists the keys
- * of each run by key prefix, and reads only those documents.
+ * The call records of the run `runId` and of its child runs, by key, in document order for each run. It scans the
+ * current call documents one time, then for each run reads those whose key has the prefix of the run.
  */
-export async function callRecords({ store, database }: Opened, runId: string): Promise<Map<string, SavedCall>> {
+export async function callRecords(store: Store, runId: string): Promise<Map<string, SavedCall>> {
 	const records = new Map<string, SavedCall>();
 	const runs = [runId];
+	const query = { scope: { kind: "session" as const }, at: "current" as const, kind: CALL_KIND };
+	const scanned = await allPages((cursor) => store.scanDocuments(query, 256, cursor, BACKGROUND_CONTEXT));
+
+	// SAFETY: the scan parses the record column of each row and does not check it, so a damaged record can be null.
+	const calls = (scanned as Array<(typeof scanned)[number] | null>).flatMap((scan) =>
+		scan?.key === undefined ? [] : [{ key: scan.key, id: scan.id }],
+	);
 
 	for (const run of runs) {
-		for (const { key, id } of database.sessionDocuments(CALL_KIND, callPrefix(run))) {
+		for (const { key, id } of calls) {
+			if (!ownedBy(run, key)) continue;
 			const stored = await store.document(id, "current", BACKGROUND_CONTEXT);
 			const record = stored?.value;
 
@@ -481,7 +463,7 @@ export async function runRecords(
 		const { store } = opened;
 		const events = await progressEvents(store, id);
 		const progress = progressOf(events);
-		const records = withCalls(progress) ? await callRecords(opened, id) : new Map<string, SavedCall>();
+		const records = withCalls(progress) ? await callRecords(store, id) : new Map<string, SavedCall>();
 		const tasks = (await rootTasks(store, `wf:${id}#`)).get(id) ?? [];
 		const childRuns = new Map<string, number>();
 

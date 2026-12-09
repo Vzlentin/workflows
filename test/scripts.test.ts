@@ -1429,7 +1429,7 @@ describe("store reads", () => {
 
 	/** The call records that `callRecords` reads for `run` in the `main` store. */
 	async function readCalls(run: string): Promise<Map<string, SavedCall>> {
-		return await reading(storeOf(), new Map<string, SavedCall>(), (opened) => callRecords(opened, run));
+		return await reading(storeOf(), new Map<string, SavedCall>(), (opened) => callRecords(opened.store, run));
 	}
 
 	it("read the call records of a run and its child runs by key prefix", async () => {
@@ -1450,7 +1450,7 @@ describe("store reads", () => {
 
 		const damaged = database
 			.prepare("UPDATE documents SET record = 'null' WHERE kind = ? AND key_value = ? RETURNING id")
-			.all(JSON.stringify(CALL_KIND), JSON.stringify("ab/k.1"));
+			.all(CALL_KIND, "ab/k.1");
 
 		database.close();
 		expect(damaged.length).toBe(1);
@@ -1468,15 +1468,32 @@ describe("store reads", () => {
 		}
 	});
 
+	it("read the call records of each run in document order, and only those with the prefix of the run", async () => {
+		for (const [key, value] of [
+			["ab/k.2", "two"],
+			["a/k.1", "one-a"],
+			["ab/k.1", "one"],
+		] as const) {
+			expect(await runProbe(storeOf(), { key, value })).toMatchObject({ status: "failed" });
+		}
+
+		const results = async (run: string) =>
+			[...(await readCalls(run))].map(([key, call]) => [key, call.end?.kind === "done" ? call.end.result : undefined]);
+
+		expect(await results("ab")).toEqual([
+			["ab/k.2", "two"],
+			["ab/k.1", "one"],
+		]);
+		expect(await results("a")).toEqual([["a/k.1", "one-a"]]);
+	});
+
 	it("list the runs of a store without harness's document of the keys", async () => {
 		await writeFile(join(root, "x.js"), "return 0");
 		const run = await workflows(["x.js"], { cwd: root });
 		expect(run.code).toBe(0);
 		const database = new DatabaseSync(storeOf());
 
-		const removed = database
-			.prepare("DELETE FROM documents WHERE kind = ? RETURNING id")
-			.all(JSON.stringify("harness.tasks"));
+		const removed = database.prepare("DELETE FROM documents WHERE kind = ? RETURNING id").all("harness.tasks");
 
 		database.close();
 		expect(removed.length).toBe(1);
@@ -2646,7 +2663,7 @@ return [args.n, args.t, args.other].join(" ")`,
 		const id = first.id ?? "";
 		expect(first.code).toBe(1);
 
-		const records = await reading(storeOf(), new Map<string, SavedCall>(), (opened) => callRecords(opened, id));
+		const records = await reading(storeOf(), new Map<string, SavedCall>(), (opened) => callRecords(opened.store, id));
 
 		const child = [...records.values()].find((record) => record.kind === "run")?.childRun ?? "";
 		expect(child).not.toBe("");

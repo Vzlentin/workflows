@@ -1498,10 +1498,9 @@ Runs saved before runs moved into the harness host stay in their run directories
 
 A host keeps the version of workflows that it loaded when it started. Each `start` request, of a new run or of a
 resume, gives the version of the workflows task, and a host with another version refuses it before it creates
-anything. The command then prints `workflows: This host has version <n> of workflows.run, not <m>: stop the host so
-it starts again with the installed version (the harness host <host> has pid <pid>: kill <pid>)` and
-exits 1. A new run then has no run directory; a resumed run keeps its tasks as they were. When a command follows a task
-that it did not start, it checks the version of that task in the same way.
+anything. The command then prints `workflows: This host has version <n> of workflows.run, not <m> (the harness host
+<host> has pid <pid>: kill <pid>)` and exits 1. A new run then has no run directory; a resumed run keeps its tasks as
+they were. When a command follows a task that it did not start, it checks the version of that task in the same way.
 
 Any other error reply of the host to `start`, such as a label that it refuses (see [Serves](#serves)), is a refusal too:
 the command prints `workflows: <reason of the host>` and exits 1, and a new run has no run directory.

@@ -310,7 +310,7 @@ async function otherDurableEntry(): Promise<string> {
 
 /** The line of a command that a host of the version `version` of the workflows task refused. */
 const refused = (version: number) =>
-	`workflows: This host has version ${version} of workflows.run, not ${TASK.version}: stop the host so it starts again with the installed version (the harness host main has pid ${process.pid}: kill ${process.pid})`;
+	`workflows: This host has version ${version} of workflows.run, not ${TASK.version} (the harness host main has pid ${process.pid}: kill ${process.pid})`;
 
 describe("runs in the harness host", () => {
 	it("goes on in the host after Ctrl+C, and resume follows the same task from the start of its execution", async () => {
@@ -782,7 +782,7 @@ describe("runs in the harness host", () => {
 		const database = new DatabaseSync(storeOf());
 
 		const move = database.prepare(
-			`UPDATE document_revisions SET document_id = -document_id WHERE abs(document_id) IN (SELECT id FROM documents WHERE kind = '"workflows.progress"')`,
+			`UPDATE document_revisions SET document_id = -document_id WHERE abs(document_id) IN (SELECT id FROM documents WHERE kind = 'workflows.progress')`,
 		);
 
 		try {

@@ -3,7 +3,7 @@ import { isDeepStrictEqual, parseArgs } from "node:util";
 import type { Client } from "@vzlentin/harness/client";
 import { callerOf, postsTo, resumedInput } from "../../launch/input.ts";
 import { checkWorktree } from "../../launch/worktree.ts";
-import { callRecords, type Opened, reading } from "../../records/store.ts";
+import { callRecords, reading, type Store } from "../../records/store.ts";
 import { answerAsk, type Asks, readAsk } from "../../run/asks.ts";
 import { ownedBy } from "../../run/keys.ts";
 import { hasEnded, runStatus } from "../../run/past.ts";
@@ -41,7 +41,7 @@ export async function resume(
 	// The ask of the open input call comes from the same read as the task and its keys.
 	const read = await reading(run.store, undefined, async (opened) => ({
 		...(await lastTaskIn(opened.store, run.id)),
-		ask: await openAsk(opened, run.id),
+		ask: await openAsk(opened.store, run.id),
 	}));
 
 	if (read === undefined) throw new UnfollowableRun(`run ${run.id} has no workflow`);
@@ -192,11 +192,11 @@ function resumeArgs(args: readonly string[]) {
 }
 
 /**
- * The ask of the `input` call that the run `id` waits for an answer to, in the call records of `opened`: the ask of the
+ * The ask of the `input` call that the run `id` waits for an answer to, in the call records of `store`: the ask of the
  * last open `input` call, or undefined when there is none or its record has no ask.
  */
-async function openAsk(opened: Opened, id: string): Promise<number | undefined> {
-	const open = [...(await callRecords(opened, id))]
+async function openAsk(store: Store, id: string): Promise<number | undefined> {
+	const open = [...(await callRecords(store, id))]
 		.flatMap(([key, record]) =>
 			ownedBy(id, key) && record.kind === "input" && record.end === undefined ? [record] : [],
 		)
