@@ -1269,6 +1269,26 @@ describe("the /workflows command", () => {
 		expect(other.notes).toEqual([["workflows show did not print the expected JSON", "error"]]);
 	});
 
+	it("lists a run that never started, and opens no agent for it", async () => {
+		const unstarted = "20261025T120000-ffff6666";
+		await writeFile(
+			join(root, "runs.json"),
+			JSON.stringify([runs[0], { runId: unstarted, state: "unstarted", repository: null }]),
+		);
+		const fake = await picked(1);
+		expect([fake.notes, fake.selects]).toEqual([
+			[[`Run ${unstarted} never started: it has no agents`, "info"]],
+			[["Show workflow run", [listed[0], `${unstarted}  unstarted`]]],
+		]);
+		expect(await commands()).toEqual(["list --json"]);
+	});
+
+	it("gives the error of a list that prints other output", async () => {
+		await writeFile(join(root, "runs.json"), "not json");
+		const fake = await picked();
+		expect([fake.notes, fake.selects]).toEqual([[["workflows list did not print the expected JSON", "error"]], []]);
+	});
+
 	it("gives the error of an attach that fails", async () => {
 		await writeFile(join(root, "runs.json"), JSON.stringify([runs[1]]));
 		await writeFile(join(root, "show.json"), JSON.stringify({ ...shown, runId: bad }));

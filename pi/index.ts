@@ -22,7 +22,7 @@ import type {
 	ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { type Component, Text, type TUI } from "@earendil-works/pi-tui";
-import { type Static, Type } from "typebox";
+import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 import type { Output, Saved, Steps, WorkflowCall, WorkflowOutcome } from "../src/tool.ts";
 
@@ -246,16 +246,36 @@ export function workflowTool(command: readonly string[], watcher: Watcher, tool:
 /** The multiplexer that a process with the environment `env` runs in, as `whichMultiplexer` of harness tells. */
 type WhichMultiplexer = (typeof import("@vzlentin/harness/multiplexer"))["whichMultiplexer"];
 
-/** The stdout line of `workflows list --json`, as far as the `/workflows` command reads it. */
+/**
+ * The stdout of `workflows list --json`, as far as the `/workflows` command reads it: started runs, and runs that never
+ * started, with no workflow.
+ */
 const LISTED = Type.Array(
-	Type.Object({
-		runId: Type.String(),
-		workflow: Type.String(),
-		state: Type.String(),
-		result: Type.Optional(Type.Object({ status: Type.Optional(Type.String()), code: Type.Integer() })),
-		title: Type.String(),
-	}),
+	Type.Union([
+		Type.Object({
+			runId: Type.String(),
+			workflow: Type.String(),
+			state: Type.String(),
+			result: Type.Optional(Type.Object({ status: Type.Optional(Type.String()), code: Type.Integer() })),
+			title: Type.String(),
+		}),
+		Type.Object({ runId: Type.String(), state: Type.Literal("unstarted"), repository: Type.Null() }),
+	]),
 );
+
+/** The value of the JSON stdout of `workflows <subcommand>`, checked against `schema`, or the error to show. */
+function jsonOf<T extends TSchema>(output: Output, subcommand: string, schema: T): Static<T> | string {
+	if (output.code !== 0) return output.stderr.join("\n") || `workflows ${subcommand} exited with ${output.code}`;
+	const invalid = `workflows ${subcommand} did not print the expected JSON`;
+
+	try {
+		const value: unknown = JSON.parse(output.stdout.join("\n"));
+
+		return Value.Check(schema, value) ? value : invalid;
+	} catch {
+		return invalid;
+	}
+}
 
 /**
  * The stdout of `workflows show <run-id> --agents --json`, as far as the `/workflows` command reads it: the agents, and
@@ -279,20 +299,6 @@ export const AGENT_ROWS = Type.Object({
 
 /** An agent row of `workflows show --agents --json`. */
 type AgentRow = Extract<Static<typeof AGENT_ROWS>["agents"][number], { kind: "agent" }>;
-
-/** The rows of a run from the output of `workflows show --agents --json`, or the error to show. */
-function agentsOf(output: Output): Static<typeof AGENT_ROWS> | string {
-	if (output.code !== 0) return output.stderr.join("\n") || `workflows show exited with ${output.code}`;
-	const invalid = "workflows show did not print the expected JSON";
-
-	try {
-		const shown: unknown = JSON.parse(output.stdout.join("\n"));
-
-		return Value.Check(AGENT_ROWS, shown) ? shown : invalid;
-	} catch {
-		return invalid;
-	}
-}
 
 /**
  * The lines of the agents for the `Open an agent` list, each with its conversation: `<indent><mark> <text>  <model>`,
@@ -328,11 +334,10 @@ export function workflowsCommand(command: readonly string[], whichMultiplexer: W
 		description:
 			"Pick a workflow run of this host, then one of its agents, and attach to it in a pane of the multiplexer",
 		handler: async (_args: string, ctx: ExtensionCommandContext) => {
-			const listed = await tool.runCli(command, ["list", "--json"], ctx.cwd);
-			const runs = listed.code === 0 ? JSON.parse(listed.stdout.join("\n")) : undefined;
+			const runs = jsonOf(await tool.runCli(command, ["list", "--json"], ctx.cwd), "list", LISTED);
 
-			if (!Value.Check(LISTED, runs)) {
-				ctx.ui.notify(listed.stderr.join("\n") || `workflows list exited with ${listed.code}`, "error");
+			if (Value.Check(Type.String(), runs)) {
+				ctx.ui.notify(runs, "error");
 
 				return;
 			}
@@ -343,20 +348,33 @@ export function workflowsCommand(command: readonly string[], whichMultiplexer: W
 				return;
 			}
 
-			const runId = await pick(
+			const run = await pick(
 				ctx.ui,
 				"Show workflow run",
 				new Map(
-					runs.map((run) => [
-						`${run.runId}  ${run.workflow}  ${tool.stateText(run.state, run.result)}  ${run.title}`,
-						run.runId,
+					runs.map((row) => [
+						"workflow" in row
+							? `${row.runId}  ${row.workflow}  ${tool.stateText(row.state, row.result)}  ${row.title}`
+							: `${row.runId}  unstarted`,
+						row,
 					]),
 				),
 			);
 
-			if (runId === undefined) return;
+			if (run === undefined) return;
+			const { runId } = run;
 
-			const shown = agentsOf(await tool.runCli(command, ["show", runId, "--agents", "--json"], ctx.cwd));
+			if (!("workflow" in run)) {
+				ctx.ui.notify(`Run ${runId} never started: it has no agents`, "info");
+
+				return;
+			}
+
+			const shown = jsonOf(
+				await tool.runCli(command, ["show", runId, "--agents", "--json"], ctx.cwd),
+				"show",
+				AGENT_ROWS,
+			);
 
 			if (Value.Check(Type.String(), shown)) {
 				ctx.ui.notify(shown, "error");

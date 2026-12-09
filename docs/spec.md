@@ -2591,8 +2591,10 @@ text>`, or `run <run-id>: workflows exited with <code>` with no stderr, so the e
 `/workflows` composes [`workflows list`](#list), [`workflows show`](#show) and [`workflows attach`](#attach). It runs
 `workflows list --json` in Pi's working directory, and lists the runs in that order, one line each:
 `<run-id>  <workflow>  <state>  <title>`, with the state and the result as `workflows list` gives them, under the
-title `Show workflow run`. With no run, it notifies
-`No workflow runs in this host`. When the list fails, it notifies its stderr as an error.
+title `Show workflow run`. A run that never started has the line `<run-id>  unstarted`. With no run, it notifies
+`No workflow runs in this host`. When the list fails, it notifies its stderr as an error. When its stdout is not the
+expected JSON, it notifies the error `workflows list did not print the expected JSON`. When the chosen run never
+started, it notifies `Run <run-id> never started: it has no agents`, and reads no `show`.
 
 For the chosen run, it reads [`workflows show <run-id> --agents --json`](#show) once. When the `show` fails, it
 notifies its stderr as an error, such as `workflows: no run <run-id>`, or `workflows show exited with <code>` with no
