@@ -308,9 +308,6 @@ exit 0
 `,
 	);
 	await chmod(join(bin, "hc"), 0o755);
-	await mkdir(join(root, "home", ".optmem"));
-	await writeFile(join(root, "home", ".optmem", "memo"), FAKE_MEMO);
-	await chmod(join(root, "home", ".optmem", "memo"), 0o755);
 
 	const environment: NodeJS.ProcessEnv = {
 		...ENVIRONMENT,
@@ -350,75 +347,6 @@ exit 0
 	return root;
 }
 
-/**
- * A fake `memo` of OptMem at `$HOME/.optmem/memo`. It adds each call as `{ dir, args }` to `$HOME/.optmem/calls.log`,
- * keeps the notes as OptMem's fixed-width `LOG.txt` records, and asks to compress #0-1 only when
- * `$HOME/.optmem/compress` exists, from the number of notes that it holds (default 2).
- */
-const FAKE_MEMO = `#!${process.execPath}
-const fs = require("node:fs");
-const path = require("node:path");
-const home = path.join(process.env.HOME, ".optmem");
-const dir = process.env.MEMORY_DIR;
-const [command, ...args] = process.argv.slice(2);
-fs.appendFileSync(path.join(home, "calls.log"), JSON.stringify({ dir, args: [command, ...args] }) + "\\n");
-const fail = (message) => {
-	process.stderr.write(message + "\\n");
-	process.exit(1);
-};
-if (!dir) fail("MEMORY_DIR is not set");
-const log = path.join(dir, "LOG.txt");
-const summary = path.join(dir, "summary-0-1");
-if (command === "init") {
-	fs.mkdirSync(dir, { recursive: true });
-	fs.appendFileSync(log, "");
-	process.exit(0);
-}
-if (!fs.existsSync(dir)) fail("No memory at " + dir + ".");
-const notes = () => fs.readFileSync(log, "utf8").split("\\n").filter(Boolean).map((line) => line.trimEnd());
-const check = (text) => {
-	if (text === undefined || text.trim() === "") fail("Empty. A memory is one line of text.");
-	if (/[\\r\\n]/.test(text)) fail("A memory is one line.");
-	if (Buffer.byteLength(text.trim()) > 280) fail("Too long: " + Buffer.byteLength(text.trim()) + " bytes, limit 280.");
-	return text.trim();
-};
-const nap = () => {
-	const lines = notes();
-	const compress = path.join(home, "compress");
-	if (!fs.existsSync(compress) || fs.existsSync(summary)) return undefined;
-	if (lines.length < Number(fs.readFileSync(compress, "utf8").trim() || "2")) return undefined;
-	return "Compress memories #0-1 into one line of at most 280 bytes.\\n\\n  " + lines.slice(0, 2).join("\\n  ") +
-		'\\n\\nRun: ~/.optmem/memo nap 0-1 "<your line>"';
-};
-const next = () => console.log(nap() ?? "Nothing left to compress.");
-switch (command) {
-	case "config":
-		break;
-	case "note": {
-		const text = check(args[0]);
-		const i = notes().length;
-		const record = Buffer.from("#" + i + " " + new Date().toISOString().slice(0, 10) + " " + text);
-		fs.appendFileSync(log, Buffer.concat([record, Buffer.alloc(319 - record.length, " "), Buffer.from("\\n")]));
-		console.log("Saved as #" + i + ".");
-		if (nap() !== undefined) console.log("\\n" + nap());
-		break;
-	}
-	case "wake":
-		for (const line of notes()) console.log(line);
-		console.log("You are awake.");
-		if (nap() !== undefined) console.log("\\n" + nap());
-		break;
-	case "nap":
-		if (args[0] !== "0-1") fail("Wrong block: " + args[0]);
-		fs.writeFileSync(summary, check(args[1]));
-		console.log("0-1 saved.\\n");
-		next();
-		break;
-	default:
-		fail("No such command: " + command);
-}
-`;
-
 /** A repository at `path` with one commit of README.md on main. */
 export async function repository(path: string, readme = "# Demo\n\nHello wrold\n"): Promise<string> {
 	await mkdir(path, { recursive: true });
@@ -440,11 +368,6 @@ export type Kind =
 	| "commit"
 	| "split"
 	| "rundown"
-	| "summarize"
-	| "inv"
-	| "dom"
-	| "compose"
-	| "select"
 	| "harvest"
 	| "script"
 	| "result";
@@ -473,11 +396,6 @@ const KINDS: readonly (readonly [string, Kind])[] = [
 	["Write the commit message", "commit"],
 	["Split this goal into parts.", "split"],
 	["Give a rundown of the failed part", "rundown"],
-	["Compress memories", "summarize"],
-	["Propose edits to the workflow prompts of", "inv"],
-	["Propose edits to the practitioner skills", "dom"],
-	["Compose one candidate overlay", "compose"],
-	["Compare two diffs of one work item", "select"],
 	["Distil the lessons", "harvest"],
 	["Script", "script"],
 	// The outcome that the host delivers to the conversation of a background run of its `workflow` call.
@@ -532,34 +450,12 @@ export type Script = {
 	readonly hang?: string;
 	/** How many answers of this model to `Script respond: <json>` prompts are text replies with no `respond` call. */
 	readonly skipRespond?: number;
-	/** The edits of the inv answer, `[]` by default. */
-	readonly inv?: readonly Edit[];
-	/** The edits of the dom answer, `[]` by default. */
-	readonly dom?: readonly Edit[];
-	/** The compose answer; by default it keeps each inv and dom edit with a `kept` note. */
-	readonly compose?: Compose;
-	/**
-	 * One entry for each select call: the answer is the label whose `## A` or `## B` section contains the text, and
-	 * `tie` for `"tie"`, a text in no section, or no entry.
-	 */
-	readonly select?: readonly string[];
 	/** The lessons of each harvest answer, `[]` by default. */
 	readonly lessons?: readonly Lesson[];
 	/** The plan, findings and implement answers give no notes, so the run memory stays empty. */
 	readonly silent?: boolean;
 	/** Ctrl+C: `abort` presses it, and `signal` aborts at the first press. */
 	readonly interrupt: { readonly signal: AbortSignal; abort(): void };
-};
-
-export type Edit = { readonly path: string; readonly text: string | null; readonly moment: string };
-
-export type Compose = {
-	readonly overlay: readonly { readonly path: string; readonly text: string | null }[];
-	readonly notes: readonly {
-		readonly verdict: "kept" | "revised" | "dropped";
-		readonly edit: string;
-		readonly moment: string;
-	}[];
 };
 
 export type Verdict = {
@@ -784,18 +680,8 @@ export class FakeModel {
 					subject: this.#script.subject ?? "docs: readme",
 					items: [...(this.#script.items?.[nth - 1] ?? this.#script.items?.at(-1) ?? [])],
 				});
-			case "summarize":
-				return fauxAssistantMessage(`Summary ${nth}: README.md had wrold.`);
 			case "rundown":
 				return respond({ rundown: `Rundown ${nth}: the item failed.`, suggestions: ["Split the item."], items: [] });
-			case "inv":
-				return respond({ edits: [...(this.#script.inv ?? [])] });
-			case "dom":
-				return respond({ edits: [...(this.#script.dom ?? [])] });
-			case "compose":
-				return respond(this.#script.compose ?? kept([...(this.#script.inv ?? []), ...(this.#script.dom ?? [])]));
-			case "select":
-				return respond(selected(prompt, this.#script.select?.[nth - 1]));
 			case "harvest":
 				return respond({ lessons: [...(this.#script.lessons ?? [])] });
 			case "result":
@@ -893,26 +779,6 @@ export class FakeModel {
 
 		return respond(Array.isArray(scripted) ? (scripted[this.count("commit") - 1] ?? COMMIT) : scripted);
 	}
-}
-
-/** The compose answer that keeps each of `edits`. */
-function kept(edits: readonly Edit[]): Compose {
-	return {
-		overlay: edits.map(({ path, text }) => ({ path, text })),
-		notes: edits.map(({ path, moment }) => ({ verdict: "kept", edit: path, moment })),
-	};
-}
-
-/** The label of the `## A` or `## B` section of the select `prompt` that contains `text`, or `tie`. */
-function selected(prompt: string, text: string | undefined): string {
-	const b = prompt.indexOf("\n## B\n");
-	const a = prompt.slice(prompt.indexOf("\n## A\n"), b);
-
-	if (text === undefined || text === "tie") return "tie";
-
-	if (a.includes(text)) return "A";
-
-	return prompt.slice(b).includes(text) ? "B" : "tie";
 }
 
 /** The index of the last user message that is not a reminder to call `respond`. */

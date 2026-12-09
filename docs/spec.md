@@ -7,8 +7,7 @@ The behaviour of the `workflows` command, the workflow scripts, runs and the `wo
 `workflows campaign` splits a goal into parts and ships them one after another onto one branch.
 `workflows rpi` researches, plans and implements one work item in one commit, `workflows thermoloop` reviews a change
 (the current branch, a PR, a ref or a range) and fixes it in rounds, and `workflows judge` judges it.
-`workflows optimize ship` proposes edits to the ship prompts, skills and `AGENTS.md` from past ship runs,
-and keeps them when a blind judge prefers the diffs they give. `workflows land <change>` lands a branch, the head branch
+`workflows land <change>` lands a branch, the head branch
 of a PR or the branch of a run on `main` when its CI passes. The run is
 headless and resumable. It runs in the [harness](https://github.com/Vzlentin/harness) host, whose
 [pi-durable](https://www.npmjs.com/package/@earendil-works/pi-durable) store keeps the sessions, model calls, tool
@@ -22,8 +21,6 @@ the top of the script declares its arguments. See [Workflow scripts](#workflow-s
 message turn and the squash, and the child run `workflows/scripts/judge.js` on the squashed commit. `campaign` does the same, runs
 `workflows/scripts/ship.js` once for each work item, and `workflows/scripts/judge.js` once on the change of all the items.
 When that judge rejects the change, `campaign` runs `workflows/scripts/thermoloop.js` once on that change, and `judge.js` again.
-`workflows/scripts/optimize.js` runs `workflows/scripts/ship.js` once for the candidate on each work item, and again
-for a baseline that cannot be kept.
 
 ```text
 research session:   research (documents the code as it is)
@@ -69,8 +66,7 @@ defaults to 3. `--branch <name>` gives the name of the run's branch: see
 replaces the package prompt `prompts/<name>.md`, in the same template format, and each `<name>.after.md` adds its
 text to the prompt `<name>`, as [Workflow scripts](#workflow-scripts) says. A missing folder, or a file with no
 package prompt of that name, fails before the run starts. The run saves the prompts that it used, as any run does.
-`campaign` and `optimize` take the same option; an `optimize` over past runs takes its baselines and the texts it
-edits from the saved runs instead. As a child run, it also takes `overlay`, and gives it to its child runs: see [Child runs](#child-runs).
+`campaign` takes the same option. As a child run, it also takes `overlay`, and gives it to its child runs: see [Child runs](#child-runs).
 
 Without `--repo`, the run uses the Git repository that contains the current directory. With `--repo`, the value is
 first a path, relative to the current directory. If that path is the top level of a local Git repository, the run
@@ -113,38 +109,29 @@ implementer's reply, and exits 1. A run whose thermoloop stopped after `--rounds
 `escalated <subject> after <n> rounds: <worktree>` and the reviewer's reason, and exits 1. Neither run commits the
 change or runs the judge.
 
-The run keeps a memory of notes in an [OptMem](https://github.com/VictorTaelin/OptMem) store, `memory/` in the run
-directory, through the user's `$HOME/.optmem/memo` with `MEMORY_DIR` set to the store. `ship` opens the store with
-`memo init` and `memo config PART_CHARS=100000`, so that `memo wake` gives all its lines in one part, and gives its
-`ref` (its path, whether it is plain, and the campaign part) to `rpi` and `thermoloop`; a child run that gets a `ref`
-opens nothing. Without `memo` when the store opens, the store is the plain file `memory/notes.txt`, with one `#<k>
-<note>` line for each note and no summaries. In both stores, each note has the key `<run-id>/<note>.<n>`, the stored
-note line and the count `<n>` of that same line among the notes that this execution added, from 1, as one line of
-`memory/notes.keys`. In an OptMem store, the key is written after `memo note`
-succeeds, and an add whose key is there runs no `memo note`. In the plain store, `<k>` is the line of its key, from 0.
-So an add that runs again at resume adds no note, a resume that adds the notes in another order gives each note its
-own key, and plain adds that run at the same time get different numbers. The
-run logs `memo of OptMem is missing, so the run memory keeps
-plain notes without summaries. Install it with: curl -fsSL
-https://raw.githubusercontent.com/VictorTaelin/OptMem/main/install.sh | sh`. The runs that get the `ref` of a plain
-store keep it plain. A `memo` call on an OptMem store whose `memo` is gone fails with `workflows: memo of OptMem is
-missing at <path>. Install it with: <install command>`.
+The run keeps a memory of notes in a plain store, `memory/` in the run directory: the file `memory/notes.txt`, with
+one `#<k> <note>` line for each note. `ship` opens the store with `mkdir -p` and `touch`, and gives its `ref` (its path
+and the campaign part) to `rpi` and `thermoloop`; a child run that gets a `ref` opens nothing. Each note has the key
+`<run-id>/<note>.<n>`, the stored note line and the count `<n>` of that same line among the notes that this execution
+added, from 1, as one line of `memory/notes.keys`, and `<k>` is the line of its key, from 0. So an add that runs again
+at resume adds no note, a resume that adds the notes in another order gives each note its own key, and adds that run
+at the same time get different numbers.
 
 The plan turn, each implement turn and the reviewer's findings turn answer through `respond` with their text and a
 list of notes, each one line of at most 280 bytes. The planner's text is its plan contract, the brief as it wrote
 it, and its notes are its decisions with their reasons. The implementer gives what it tried and what it observed. The
 reviewer's text is its findings, each with its fix, and its notes are what its review checked and found sound, and
 the lessons that later work needs, but not its findings. The reviewer has no findings turn on SHIP, so it gives no
-notes then. Each note becomes one `memo note` of the line
+notes then. Each note becomes the line
 `[part <n> ]<author>[ r<round>]: <note>`, with its whitespace collapsed, where the author is `planner`, `implementer`
 or `reviewer`, the part is the campaign part, and the planner has no round. Empty notes are left out, and a line above
-280 UTF-8 bytes loses words from its end. When `memo` asks to compress notes, a `summarizer` session answers with one
-line, cut in the same way, which goes to `memo nap`.
+280 UTF-8 bytes loses words from its end, then whole characters when no space is left. A lone surrogate counts 3
+bytes, the size of U+FFFD.
 
-The first prompt of each planner, implement and review session starts with a `## memory` section with the lines of
-`memo wake` that start with `#<k>` or `#<lo>-<hi>`, without the date of a note, when there are any. The later prompts of
-the session have no section. The judge's prompt has no memory. The saved results of the `memo` calls replay at
-resume, so a resume gives the same prompts.
+Each planner, implement and review session has the key `memory <role>`, which keeps it apart from the sessions of
+the same role with no key. Its first prompt starts with a `## memory` section with the lines of `memory/notes.txt`,
+when there are any. The later prompts of the session have no section. The judge's prompt has no memory. The saved
+results of the store reads replay at resume, so a resume gives the same prompts.
 
 A ship run that opened its own run memory, and not a campaign part, which gets the memory of its campaign, ends with
 the harvest of `.finish(item, result)`, at each end: shipped, rejected, blocked, stopped or escalated. When the memory has notes, one `summarizer` session gets the
@@ -153,9 +140,7 @@ the notes, and answers through `respond` with `lessons`: 0 to 3 objects of `cue`
 what to do instead of what, and `evidence`, the note numbers, after a `#conv` ID when the notes give one. The script
 makes the evidence `run:<run ID> <references>`: the run part, then each token of the model that does not start with
 `run:`. The prompt gives no example run ID. The default answer is
-`[]`. With no notes, no turn runs and the lessons are `[]`. A note row that says `confounded yes` (see
-[Optimize](#optimize)) cannot tell which change made its verdict, and the prompt gives no lesson that rests only on such
-rows. The harvest does not change the notes. Each lesson adds the
+`[]`. With no notes, no turn runs and the lessons are `[]`. The harvest does not change the notes. Each lesson adds the
 report line `  lesson <cue>: <lesson> (<evidence>)`, with the whitespace runs of each field made one space, after the
 other report lines of the script and before `branch <name>`.
 
@@ -607,131 +592,6 @@ each shipped part, and of the failed part in a stopped result, is its `ship` res
 after the thermoloop when one ran, and `change` has the main
 checkout and the branch that the worktree ends on, as [Branch name](#branch-name) gives it.
 
-## Optimize
-
-```sh
-workflows optimize ship
-workflows optimize ship --limit 4
-workflows optimize ship --runs <run-id>,<run-id>
-workflows optimize --workflow ship --items items/
-workflows optimize ship --always-on-max 2000
-```
-
-`workflows optimize ship` proposes one overlay of edits to the ship prompts, skills and `AGENTS.md`,
-ships each work item again with it, and keeps it when a blind judge prefers its diffs. It never changes `prompts/`,
-the skills or `AGENTS.md`: the result is a diff to apply by hand. It is the package script `workflows/scripts/optimize.js`. The workflow to optimize,
-`ship`, is one argument or `--workflow`, and defaults to `ship`.
-
-The work items and their baselines come from one of two places:
-
-- By default, from past runs: `pastRuns("ship", ...)` gives the completed root ship runs of the host store, the
-  newest `--limit` (default 8), or with `--runs` the run IDs of that comma list, in that order. A saved run keeps its
-  result as its baseline when its status is `shipped` or `rejected` and its `head` is still a commit of its repository; its diff is
-  `git diff <start> <head>`. Any other saved run runs its baseline again once, as the child run
-  `run("ship", { item, repo: repository, base: start, from: runId })`, with its saved prompts and agents table.
-- With `--items <folder>`, relative to the current directory, from `<name>.md` files. Each file has the frontmatter
-  `repo`, the path of a local Git repository, relative to the items folder unless it is absolute, and `start`, the
-  commit that ship starts from. Quotes around a value are removed. The body is the work item. Each baseline is the
-  child run `run("ship", { item, repo, base: start })`.
-
-```text
----
-repo: ../calibre
-start: "4dfb5c8"
----
-# Fix the README typo
-
-The README says wrold.
-```
-
-A workflow other than `ship`, `--items` together with `--runs`, no completed ship run, an empty folder, an item
-without `repo` or `start`, or a run of `--runs` that is not a completed ship run fails the run after `run <run-id>`,
-with `failed optimize: <error>`, and exits 1, because the script checks them when it runs.
-
-The texts that the run can edit are the baseline texts by path: `prompts/<name>.md` of the saved bundle of the first
-past run, or with `--items` the `prompts/<name>.md` templates of the run's bundle (so `--prompts <folder>` sets the
-templates), from `prompts.<name>.instructions`. A baseline text does not hold the text of a `<name>.after.md`, which
-each ship run adds again. `inv`, `dom`, `compose` and `select` are not among them. One turn of the `inv` prompt, in
-a new session of the role `default`, gets the texts and the
-traces of the baselines as JSON: for each one its run ID, the work item, `status`, `rounds`, `findings`, `divergence`,
-`lessons`, and `notes`, the notes of its run memory from the `memory` field of its result. It answers
-`{ edits: [{ path, text, moment }] }`: `text` is the new text of `path`, or null to remove it, and `moment` names the
-run and the finding or note that the edit answers. No edit, a path that is not one of the texts (this includes a path
-outside `prompts/`), or a path twice fails the run.
-
-The surface texts come from the repository and the start commit of the first item: `AGENTS.md` at the start, when it
-exists, each `.agents/skills/<name>/SKILL.md` and `.pi/skills/<name>/SKILL.md` at the start, and each
-`<root>/<name>/SKILL.md` file of the user skill folders, the roots `${PI_CODING_AGENT_DIR:-~/.pi/agent}/skills` and
-`~/.agents/skills`. One turn of the `dom` prompt, in a new session of the role `default`, gets the surface
-texts, the same traces and the roots as JSON, and answers edits in the same shape; no edit is allowed. A path that is
-not `AGENTS.md`, a project skill path or `<root>/<name>/SKILL.md` fails the run with
-`dom edit <path> is not a skill or AGENTS.md path`, and a path that is also an `inv` or `dom` edit path fails it with
-`dom edit <path> comes twice`.
-
-One turn of the `compose` prompt, in a new session of the role `default`, gets the `inv` and `dom` edits,
-each with its `source`, and the baseline text of each edited path, or null for a new one, as JSON. It answers
-`{ overlay: [{ path, text }], notes: [{ verdict, edit, moment }] }`, where `verdict` is `kept`, `revised` or
-`dropped` and `edit` is the path of an edit. An overlay path that is not an edit path, or a path twice, fails the
-run. The overlay is the candidate overlay. Each note is the line `<verdict> -> <edit> -> <moment>`.
-
-The candidate is not valid, with one reason line for each problem, in overlay order:
-
-- `invalid candidate: the overlay has no entry`.
-- `invalid candidate: <path> has no name` or `... has no description`: a skill text whose frontmatter has no
-  non-empty `name:` or `description:`.
-- `invalid candidate: <path> removes the skill <name> that AGENTS.md names`: a skill path set to null, whose
-  directory name `<name>` occurs in the `AGENTS.md` of the overlay, or else of the start, between characters that
-  are not letters, digits, `_` or `-`.
-- `invalid candidate: AGENTS.md has <n> characters, over the <cap> cap`: an `AGENTS.md` text longer than
-  `--always-on-max`, or else the length of the `AGENTS.md` at the start, or else 0. A last newline does not count.
-
-A candidate that is not valid ships no item and has no `select` turn: it has 0 wins and is not promoted, and the run
-still exits 0.
-
-Each item of a valid candidate then ships with the overlay:
-`run("ship", { item, repo, base: start, overlay, from: runId })`, where `runId` is the past run, also when its
-baseline ran again; an `--items` item has no `from`. So the overlay is the only difference with the baseline. The diff of each ship child run that optimize starts is
-`git diff <start> <branch>` in the repository of its `change`, with `<branch>` the branch of its `change`. Then its
-worktree and its branch are removed: the worktree that `git worktree list` of that repository gives on the branch. A
-removal that runs again finds nothing to remove: the worktree removal runs only `git worktree prune` when the folder
-is gone, which removes only the registrations whose folder is gone, and the branch removal does nothing when the
-branch is gone. When
-the worktree removal fails, the worktree and the branch stay, and the report gets the line
-`kept <worktree> on <branch>: <error>` before the last line. When only the branch removal fails, the branch stays, and
-the report gets the line `kept branch <branch>: <error>` before the last line. Its run directory stays. The worktrees and
-branches of the past runs stay.
-
-For each item, one turn of the `select` prompt in a session of the role `judge` gets only the work item and the two
-diffs, as `A` and `B`; an empty diff is `(no change)`. It never gets the overlay, the notes or the traces. The
-candidate is `A` when the FNV-1a hash of `<name>\n<item>` is even, where `<name>` is the saved run ID, or the item
-file name without `.md` with `--items`. So two runs over the same saved runs or the same folder show the same order,
-also when a baseline runs again. The turn answers `A`, `B` or `tie`. A candidate win counts 1, a tie or a loss 0. The overlay is
-promoted when there are at least 4 items and `wins / items >= 0.75`.
-
-The command prints `run <run-id>`, the note lines, then one line `<name>: win|loss|tie` for each item (`<name>` is
-the run ID of the past run, or the file name without `.md`) or the reason lines of a candidate that is not valid,
-`fewer than 4 items: nothing promoted` with fewer than 4 items, then
-`optimized ship: <wins>/<items> wins, promoted|not promoted, <path>`, then the lesson lines, and exits 0. `<path>` is `overlay.diff` in the
-run directory. That file starts with the item lines, the reason lines and one line `edit <path>: <moment>` for each
-`inv` and `dom` edit, then `git diff --no-index --no-prefix baseline best` of the run directory. `notes.txt` holds the
-note lines. `baseline/<path>` holds the baseline text of each overlay path that has one (none for a new skill), and
-`best/<path>` the promoted text (none for a removed one), or the baseline text when the overlay is not promoted, so
-then the diff part is empty. An absolute path goes there without its leading `/`. The result is
-`{ wins, items, promoted, overlay, notes, invalid, diff, lessons }`, where `overlay` is the candidate overlay, promoted or not,
-`notes` the note lines and `invalid` the reason lines.
-
-The run opens its own run memory. After the verdict of each item, it adds the row
-`item <subject>: files <paths>, verdict win|loss|tie, confounded yes|no`, where `<subject>` is the first line of the
-work item, `<paths>` the overlay paths, joined with `, `, and `confounded` is `yes` when the overlay has more than one
-path. The run ends with `.finish(<the description of optimize>, result)`, the harvest of [`ship`](#ship),
-which gives `lessons` and one report line for each lesson. When the overlay has more than one path, no rollout tells
-which change made a verdict: the run makes no harvest turn and `lessons` is `[]`. A candidate that is not valid has no
-row, so its `lessons` is `[]` with no turn.
-
-A ship child run that fails stops the optimization with `failed optimize: child run <id> failed: <error>`, as any
-failed `run()` call does. `workflows resume <run-id>` runs the script again: `pastRuns`, the finished ship runs and the
-turns and the `memo` calls of the run memory return their saved results, and the failed ship run continues. `workflows list` shows only the optimize run.
-
 ## Land
 
 ```sh
@@ -817,7 +677,7 @@ safe to repeat, so `workflows resume <run-id>` of a land run that stopped at any
 ## Sessions
 
 The research, plan, implement, review and judge sessions use the roles `researcher`, `planner`, `implementer`,
-`reviewer` and `judge`. The `summarizer` sessions, which compress the notes of the run memory, use the role
+`reviewer` and `judge`. The `summarizer` sessions, which distil the lessons of the run memory, use the role
 `summarizer`. A role takes its model and thinking level from `--agents` and the agents tables, else from the host
 agent: the Pi default model and thinking level. The package table gives `summarizer` the thinking level `low` and
 nothing else. See [Roles](#roles). Every session gets the same tools, and the same instructions: the session is not the
@@ -1302,7 +1162,7 @@ the run started with. A script's own declaration of the same name takes their pl
 | `subjectOf(text)` | The first non-empty line of `text`, without leading `#` |
 | `oneLine(text)` | `text` with each whitespace run made one space, trimmed |
 | `diverged(divergence)` | Whether a judge's divergence names one: not missing, not empty and not `none` |
-| `await memory(ref)` | The run memory of `ref`, `{ path, plain, item }`: the OptMem store `path`, through `$HOME/.optmem/memo` with `MEMORY_DIR` set to `path`, or with `plain` the file `<path>/notes.txt` of `#<k> <note>` lines, with no summaries, and in both stores `<path>/notes.keys`, the key `<run-id>/<note>.<n>` of each note, its stored line and the count of that line among the adds of this execution, from 1, whose line is `<k>` in the plain store; an add whose key is there adds no note. Without `ref.path`, opens the store `<runDir>/memory` with `memo init` and `memo config PART_CHARS=100000`, or, without `memo`, the plain store, and logs the install command of OptMem. `.ref` goes to a child run. `.note(author, round, notes)` adds each note, as the line `[item <item> ]<author>[ r<round>]: <note>`, with its whitespace collapsed, empty ones left out, and words cut from its end above 280 UTF-8 bytes, then, in an OptMem store, answers each compression that `memo` asks for with a `summarizer` turn and `memo nap`. `memo` asks only when the last non-empty line of its output is the whole line `Run: <memo> nap <lo>-<hi> "<your line>"`: the prompt runs from the last line before it that starts with `Compress memories #`, so notes that hold these words ask nothing. A last line of that form with no such line before it fails with `memo asked for a compression without its prompt: <last line>`, and the 65th request in a row fails with `memo still asks for compressions after 64 summaries`. `.text` is a promise of the notes, one `#<k> <note>` line each. `.finish(item, result)` gives `result` as it is when `ref.path` was given, else `result` with `lessons` and the report line `  lesson <cue>: <lesson> (<evidence>)` for each lesson after the other lines: `[]` with no turn when there are no notes, else the lessons of one `summarizer` turn on the `harvest` prompt with `item` and `result` without its `report` and `memory` keys at any depth, each `{ cue, lesson, evidence }` with its whitespace runs made one space, and `evidence` made `run:<run ID> <references>`, with the run part from the script and each token of the model that does not start with `run:`. `.session(name)` is a session of the role `name` whose first `.ask(prompt, { schema })` starts with a `## memory` section of the notes, from `memo wake` in an OptMem store, and whose `.noted(round, prompt, rule)` adds `When you are done, answer with respond: text is <rule> Each note is one line of at most 280 bytes.`, asks for `{ text, notes }`, adds the notes under the role name, and returns the text. `.noted(round, prompt, rule, fields)`, with `fields` an object of field name to rule, also adds `` `<field>` is <rule>`` for each field after `text is <rule>`, asks for each field as a required string, and returns `{ text, ...fields }` |
+| `await memory(ref)` | The run memory of `ref`, `{ path, item }`: the file `<path>/notes.txt` of `#<k> <note>` lines, and `<path>/notes.keys`, the key `<run-id>/<note>.<n>` of each note, its stored line and the count of that line among the adds of this execution, from 1, whose line is `<k>`; an add whose key is there adds no note. Without `ref.path`, opens the store `<runDir>/memory` with `mkdir -p` and `touch`. `.ref` goes to a child run. `.note(author, round, notes)` adds each note, as the line `[part <item> ]<author>[ r<round>]: <note>`, with its whitespace collapsed, empty ones left out, and words cut from its end above 280 UTF-8 bytes, then whole characters when no space is left; a lone surrogate counts 3 bytes. `.text` is a promise of the notes, one `#<k> <note>` line each. `.finish(item, result)` gives `result` as it is when `ref.path` was given, else `result` with `lessons` and the report line `  lesson <cue>: <lesson> (<evidence>)` for each lesson after the other lines: `[]` with no turn when there are no notes, else the lessons of one `summarizer` turn on the `harvest` prompt with `item` and `result` without its `report` and `memory` keys at any depth, each `{ cue, lesson, evidence }` with its whitespace runs made one space, and `evidence` made `run:<run ID> <references>`, with the run part from the script and each token of the model that does not start with `run:`. `.session(name)` is a session of the role `name` with the key `memory <name>`, whose first `.ask(prompt, { schema })` starts with a `## memory` section of the `#<k> <note>` lines of the notes, and whose `.noted(round, prompt, rule)` adds `When you are done, answer with respond: text is <rule> Each note is one line of at most 280 bytes.`, asks for `{ text, notes }`, adds the notes under the role name, and returns the text. `.noted(round, prompt, rule, fields)`, with `fields` an object of field name to rule, also adds `` `<field>` is <rule>`` for each field after `text is <rule>`, asks for each field as a required string, and returns `{ text, ...fields }` |
 | `await noteLines(notes)` | The `#<k> <note>` lines of `notes.text`, without empty lines |
 | `await commitAll(message)` | Stages every change, and commits it as `message` when something is staged, with the check and the commit in one command, so that a repeat makes no second commit. The shell runs the commit with `exec`, so a stop of the run also stops the commit |
 | `await squash(start, message, subject)` | Squashes the commits since `start` into one commit with `message`, logs `commit <short> <subject>` and returns the short head. When nothing changed since `start`, it makes no commit, logs `nothing to commit since <short>` and returns the short head. Safe to repeat: it is one command, so a repeat resets a squash commit that was made but not saved. The shell runs the commit in the background and kills it on `TERM`, so a stop of the run also stops the commit |
@@ -2074,8 +1934,9 @@ first line with an agent. A read that fails keeps the lines it has.
 - A step line has the first session that opened a conversation under the step: a `session` call whose phase line is the
   step, in the run of the step, or a session of a child run that a `run` call under the step started, at any depth. When
   a run has more than one step with the same text, such as the `split` of a campaign after a failed part, a session
-  belongs to the last of them that started at or before it. The first session to start counts, so the summarizer of the run memory, which starts after the session whose note it
-  compresses, never counts. A log line, and a line of a child run under a step, has the agent of the step.
+  belongs to the last of them that started at or before it. The first session to start counts, so the summarizer of the
+  run memory, which starts after the sessions whose notes it reads, never counts. A log line, and a line of a child run
+  under a step, has the agent of the step.
 - For a run without steps, a `session` line has its conversation, and an `ask` line the conversation of its session.
 - The first line, a line outside every step, a step with no session, and the footer have no agent.
 
@@ -2268,7 +2129,6 @@ store and calls no model.
   fix         fix ─ judge
   implement   implement
   judge       judge
-  optimize    each item: baseline ─ inv ─ dom ─ compose ─ each item: ship ─ select
   rpi         research ─ plan ─ implement
   ship        research ─ plan ─ implement ─ review, in rounds ─ judge
   thermoloop  review ─ fix, in rounds
@@ -2486,8 +2346,7 @@ The tool takes one of `name`, `script`, `resume` or `save`, plus `args` with `na
   `{ name: "ship", args: { item: "Fix the README typo", rounds: 2 } }` runs
   `workflows ship --item=Fix the README typo --rounds=2 --json`. An arg that the script's `meta` does not declare is
   bad usage, so no run starts.
-  `{ name: "optimize", args: { workflow: "ship", items: "items/" } }` runs
-  `workflows optimize --workflow=ship --items=items/ --json`. A command name, one of `COMMAND_NAMES`, is the error
+  A command name, one of `COMMAND_NAMES`, is the error
   `<name> is a command, not a workflow`, and a name that starts with `-` is the error `<name> is not a workflow name`.
   No command starts in either case.
 - `script` runs `workflows - --<key>=<value>... --json` with the script on stdin, and each arg as a flag as for `name`.
@@ -2526,7 +2385,7 @@ detaches after 2 s, and the run goes on in the host. The result then says to fol
 it with `workflows stop <run-id>`.
 
 In Pi, the call line is `workflow <name> <slug>`, `workflow <name>`, `workflow script`, `workflow resume <run-id>` or
-`workflow save <run-id> <name>`, such as `workflow ship Fix the README typo` or `workflow optimize ship`. The slug comes from the first string arg: the
+`workflow save <run-id> <name>`, such as `workflow ship Fix the README typo`. The slug comes from the first string arg: the
 file name of a `.md` file without `.md`, or else the first 40 characters of its subject. Under it are the lines of the last `{"progress":[...]}` line of the command, as the
 command draws them on a terminal, with the marks in the theme's colors, then the last 100 other stderr lines, such as a warning.
 See [Progress](#progress). So a campaign shows its part steps with the ship steps of each part under them. The tool
@@ -2674,24 +2533,17 @@ A ship run also has:
 - `.worktrees/repository/<run-id>/`: the worktree of the clone, for a GitHub repository only. The worktree of a local
   repository is next to that repository: see [The meta block](#meta)
 - `round-<n>.patch`, `round-<n>-fix.patch`: the patches each review got, which its review child run writes there
-- `memory/`: the OptMem store of the run memory
+- `memory/`: the plain store of the run memory
 
 A campaign run has `repository/` and `.worktrees/repository/<run-id>/` in the same way, plus:
 
 - `item-<n>/`: the `round-<n>.patch` and `round-<n>-fix.patch` files of item `n`
 - `item-<n>/item.patch`: the whole change of a failed part
-- `memory/`: the OptMem store of the run memory of every item
+- `memory/`: the plain store of the run memory of every item
 
-An `rpi`, `thermoloop` or `implement` run without a caller has `memory/`, the OptMem store of its run memory. A
+An `rpi`, `thermoloop` or `implement` run without a caller has `memory/`, the plain store of its run memory. A
 `thermoloop` run without the `patches` of a caller writes `round-<n>.patch` and `round-<n>-fix.patch` into its own run
 directory.
-
-An optimize run has:
-
-- `baseline/<path>` and `best/<path>`: the baseline texts of the edited paths and the promoted texts
-- `notes.txt`: the note lines of the `compose` turn
-- `overlay.diff`: the item lines, the reason lines, the edit lines and the diff
-- `memory/`: the OptMem store of the run memory, with one row for each item
 
 A child run that `run()` starts is a run directory of its own, next to the caller's, without a `project` file: it is a
 task of the caller's run. A child run without a worktree can have an empty run directory.
@@ -2699,15 +2551,14 @@ task of the caller's run. A child run without a worktree can have an empty run d
 ## Prompts
 
 `workflows/prompts/` holds the Pi prompt templates `research`, `plan`, `implement`, `review`, `judge` and
-`commit`, `split` and `rundown` for `campaign`, `inv`, `dom`, `compose` and `select` for `optimize`, and `harvest`, the
+`commit`, `split` and `rundown` for `campaign`, and `harvest`, the
 summarizer turn that distils the lessons of the run memory. Edit the wording there. Keep the
 frontmatter and the last line `$@`: the run removes them, then adds its inputs as `## <name>` sections.
 `workflows/scripts/thermoloop.js` adds the rules of the [review loop](#thermoloop), so a template edit cannot
 remove them. `memory(...).session(...).noted` of the [script lib](#the-script-lib) adds the `respond` answer rule
 of the plan, findings and implement turns. In the same way,
 `workflows/scripts/campaign.js` adds the `respond` answer rule of `split`. The judge rubric is fixed: its eight
-answers, in question order, make the score, and any FAIL rejects the change. `commit`, `compose`, `dom`, `harvest`, `inv`, `judge`, `rundown` and
-`select` hold their own `respond` answer rules. A run uses the
+answers, in question order, make the score, and any FAIL rejects the change. `commit`, `harvest`, `judge` and `rundown` hold their own `respond` answer rules. A run uses the
 templates as they were when it started.
 
 Workflow scripts get every template of `prompts/` as `prompts.<name>`, from the package and the project.

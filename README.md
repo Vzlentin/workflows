@@ -10,8 +10,6 @@
   `workflows judge` judges it.
 - `workflows rpi` researches, plans and implements a work item in one commit, with no review.
 - `workflows implement` implements a plan in the current directory and commits it.
-- `workflows optimize ship` proposes edits to the ship prompts, skills and `AGENTS.md` from past ship runs,
-  and keeps them when a blind judge prefers the diffs they give.
 - `workflows <script>` runs your own workflow script.
 
 Runs execute in the [harness](https://github.com/Vzlentin/harness) host. A run continues after a
@@ -72,7 +70,6 @@ workflows campaign goal.md
 workflows ship plan.md --agents '*=anthropic/claude-opus-5-5:high,judge=:low'   # the models of the run's roles
 workflows thermoloop                                # review and fix the current branch against main
 workflows thermoloop 74                             # review and fix PR 74 in a worktree of its own
-workflows optimize ship --limit 4                   # propose and test surface edits from past ship runs
 workflows list                                      # the runs of this host
 workflows resume <run-id>
 workflows wait <run-id>                             # follow a run to its outcome
@@ -95,14 +92,6 @@ notes, each also a report line. [docs/spec.md](docs/spec.md) describes all the c
 `workflow` tool.
 
 `workflows list --json` gives `labels`, a list of strings: the labels of a run, from `--serves`, such as `item:12`.
-
-Optimize uses past completed ship runs as baselines. An INV turn edits prompts, a DOM turn edits skills and
-`AGENTS.md`. A Compose turn merges the edits into one candidate overlay, with one `kept`, `revised` or `dropped` note
-per edit in the report and in `notes.txt`. An invalid candidate does not roll out; the run reports each reason: a skill
-without `name` or `description`, a removed skill that `AGENTS.md` names, or an `AGENTS.md` longer than `--always-on-max`
-(default: the length of the `AGENTS.md` at the start). A blind judge compares the diffs. The run writes `best/` and
-`overlay.diff`, and never changes prompts, skills or `AGENTS.md` on disk. Each item adds one row to the run memory; a
-harvest gives lessons only when the overlay changes one file. See [docs/spec.md](docs/spec.md#optimize).
 
 ## Development
 

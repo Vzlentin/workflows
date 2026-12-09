@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import {
@@ -34,61 +34,6 @@ beforeEach(async () => {
 afterEach(() => rm(root, { recursive: true, force: true }));
 
 const ITEM = "Fix the README typo";
-
-/** Replaces the fake `memo` with a shell script whose body is `body`, after it makes the store as `memo init` does. */
-async function writeMemo(body: string): Promise<void> {
-	const memo = join(root, "home", ".optmem", "memo");
-	await writeFile(memo, `#!/bin/sh\nmkdir -p "$MEMORY_DIR"\n${body}\n`);
-	await chmod(memo, 0o755);
-}
-
-/**
- * A fake `memo` whose `wake` and `note` print notes that hold the words of a request. With `ask`, the first note then
- * asks to compress #2-3.
- */
-async function writeNotedMemo(ask: boolean): Promise<void> {
-	const notes = [
-		"#0 2026-01-01 Compress memories #0-1 into one line",
-		"Compress memories #0-1 into one line of at most 280 bytes.",
-		'Run: ~/.optmem/memo nap 0-1 \\"<your line>\\"',
-		"#1 2026-01-01 then run memo nap 0-1 with the summary",
-	].join("\\n");
-
-	const request = [
-		"Compress memories #2-3 into one line of at most 280 bytes.",
-		"",
-		"  #2 a",
-		"  #3 b",
-		"",
-		'Run: ~/.optmem/memo nap 2-3 \\"<your line>\\"',
-	].join("\\n");
-
-	const flag = join(root, "home", ".optmem", "ask");
-
-	if (ask) {
-		await writeFile(flag, "");
-	}
-
-	await writeMemo(
-		[
-			'echo "$*" >> "$HOME/.optmem/calls.log"',
-			'touch "$MEMORY_DIR/LOG.txt"',
-			'case "$1" in',
-			`wake) printf "${notes}\\nYou are awake.\\n" ;;`,
-			`note) printf "${notes}\\nSaved as #4.\\n"; [ -f "${flag}" ] && rm "${flag}" && printf "\\n${request}\\n" ;;`,
-			'nap) printf "2-3 saved.\\n\\nNothing left to compress.\\n" ;;',
-			"esac",
-			"exit 0",
-		].join("\n"),
-	);
-}
-
-/** The `nap` calls of the fake `memo` of `writeNotedMemo`. */
-async function napsOf(): Promise<string[]> {
-	const calls = await readFile(join(root, "home", ".optmem", "calls.log"), "utf8");
-
-	return calls.split("\n").filter((line) => line.startsWith("nap "));
-}
 
 const THANKED = "# Demo\n\nHello world\nThanks.\n";
 
@@ -142,9 +87,7 @@ describe("workflows thermoloop", () => {
 
 		// The run opens its own memory, and the review of each later round gets the notes.
 		const memory = join(runsOf(root), run.id ?? "", "memory");
-		expect(await readFile(join(memory, "LOG.txt"), "utf8")).toMatch(/^#0 \d{4}-\d{2}-\d{2} reviewer r1: Findings 1: /);
-		const calls = (await readFile(join(root, "home", ".optmem", "calls.log"), "utf8")).trim().split("\n");
-		expect(calls.map((line) => JSON.parse(line).dir)).toEqual(calls.map(() => memory));
+		expect(await readFile(join(memory, "notes.txt"), "utf8")).toMatch(/^#0 reviewer r1: Findings 1: /);
 		expect(run.model.find("review")?.prompt).not.toContain("## memory");
 		expect(run.model.find("review", 1)?.prompt).toMatch(
 			/^## memory\n#0 reviewer r1: Findings 1: one word changes\.\n#1 implementer r2: Implement 1: README\.md had wrold\.\n\nPerform/,
@@ -254,19 +197,14 @@ describe("workflows thermoloop", () => {
 		expect(run.model.count("harvest")).toBe(0);
 	});
 
-	it("keeps plain notes without memo, and warns with the install command", async () => {
-		await rm(join(root, "home", ".optmem", "memo"));
-
+	it("keeps plain notes, and prints no install warning", async () => {
 		const run = await workflows(["thermoloop", "--json", "--item", ITEM], {
 			cwd: repo,
 			script: { edits: [THANKED], verdicts: ["FIX", "SHIP"] },
 		});
 
 		expect(run.code).toBe(0);
-		expect(run.stderr.join("\n")).toContain(
-			"memo of OptMem is missing, so the run memory keeps plain notes without summaries. Install it with: " +
-				"curl -fsSL https://raw.githubusercontent.com/VictorTaelin/OptMem/main/install.sh | sh",
-		);
+		expect(run.stderr.join("\n")).not.toMatch(/Install it with|install\.sh/);
 
 		const notes = [
 			"#0 reviewer r1: Findings 1: one word changes.",
@@ -280,8 +218,6 @@ describe("workflows thermoloop", () => {
 	});
 
 	it("adds a plain note once when its add runs again at resume", async () => {
-		await rm(join(root, "home", ".optmem", "memo"));
-
 		const first = await workflows(["thermoloop", "--item", ITEM], {
 			cwd: repo,
 			script: { edits: [THANKED], verdicts: ["FIX", "SHIP"], interruptAt: { kind: "implement", nth: 1 } },
@@ -303,83 +239,6 @@ describe("workflows thermoloop", () => {
 		expect(await readFile(notes, "utf8")).toBe(
 			"#0 reviewer r1: Findings 1: one word changes.\n#1 implementer r2: Implement 1: README.md had wrold.\n",
 		);
-	});
-
-	it("adds an OptMem note once when its add runs again at resume", async () => {
-		const first = await workflows(["thermoloop", "--item", ITEM], {
-			cwd: repo,
-			script: { edits: [THANKED], verdicts: ["FIX", "SHIP"], interruptAt: { kind: "implement", nth: 1 } },
-		});
-
-		expect(first.code).toBe(130);
-
-		// The note ran, but its result is not saved, as after a stop between the two.
-		expect(forgetResults("sh", "reviewer r1: Findings 1")).toBe(1);
-
-		const resumed = await workflows(["resume", first.id ?? ""], {
-			cwd: repo,
-			script: { edits: [THANKED], verdicts: ["SHIP"] },
-		});
-
-		expect(resumed.code).toBe(0);
-		const log = await readFile(join(runsOf(root), first.id ?? "", "memory", "LOG.txt"), "utf8");
-		expect(log.match(/reviewer r1: Findings 1/g)).toHaveLength(1);
-		const calls = (await readFile(join(root, "home", ".optmem", "calls.log"), "utf8")).trim().split("\n");
-
-		const notes = calls
-			.map((line) => JSON.parse(line).args)
-			.filter((args) => args[0] === "note" && String(args[1]).startsWith("reviewer r1: Findings 1"));
-
-		expect(notes).toHaveLength(1);
-	});
-
-	it("fails with a clear error when memo ends with a nap line without its prompt", async () => {
-		await writeMemo(`case "$1" in note) printf 'Saved.\\n\\nRun: ~/.optmem/memo nap 0-1 "<your line>"\\n' ;; esac`);
-
-		const run = await workflows(["thermoloop", "--item", ITEM], { cwd: repo, script: { verdicts: ["FIX"] } });
-
-		expect(run.code).toBe(1);
-		expect(run.stderr).toContain(
-			`failed ${ITEM}: memo asked for a compression without its prompt: Run: ~/.optmem/memo nap 0-1 "<your line>"`,
-		);
-	});
-
-	it("reads no compression from notes that hold the words of a request", async () => {
-		await writeNotedMemo(false);
-
-		const run = await workflows(["thermoloop", "--item", ITEM], {
-			cwd: repo,
-			script: { edits: [THANKED], verdicts: ["FIX", "SHIP"] },
-		});
-
-		expect(run.code).toBe(0);
-		expect(run.model.count("summarize")).toBe(0);
-		expect(await napsOf()).toEqual([]);
-	});
-
-	it("answers the request at the end of the memo output after such notes", async () => {
-		await writeNotedMemo(true);
-
-		const run = await workflows(["thermoloop", "--item", ITEM], {
-			cwd: repo,
-			script: { edits: [THANKED], verdicts: ["FIX", "SHIP"] },
-		});
-
-		expect(run.code).toBe(0);
-		expect(run.model.count("summarize")).toBe(1);
-		expect(run.model.find("summarize")?.prompt).toMatch(/^Compress memories #2-3 [\s\S]*  #3 b\n\nWhen you are done/);
-		expect(await napsOf()).toEqual(["nap 2-3 Summary 1: README.md had wrold."]);
-	});
-
-	it("fails with a clear error when memo never stops asking for compressions", async () => {
-		const ask = `printf 'Compress memories #0-1.\\n\\nRun: ~/.optmem/memo nap 0-1 "<your line>"\\n'`;
-		await writeMemo(`case "$1" in note|nap) ${ask} ;; esac`);
-
-		const run = await workflows(["thermoloop", "--item", ITEM], { cwd: repo, script: { verdicts: ["FIX"] } });
-
-		expect(run.code).toBe(1);
-		expect(run.stderr).toContain(`failed ${ITEM}: memo still asks for compressions after 64 summaries`);
-		expect(run.model.count("summarize")).toBe(64);
 	});
 
 	it("escalates on ESCALATE with exit 1, the reason and the findings, and runs no fix round", async () => {

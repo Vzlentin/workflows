@@ -90,9 +90,6 @@ ship)
 campaign)
 	echo "run r6"
 	echo '{"runId":"r6","state":"done","result":{"status":"done","code":0},"value":{"status":"done","items":[]},"report":["done Fix the docs in 2 items, abc"]}' ;;
-optimize)
-	echo "run r7"
-	echo '{"runId":"r7","state":"done","result":{"code":0},"value":{"wins":3,"items":4,"promoted":true,"overlay":{},"diff":"overlay.diff"},"report":["optimized ship: 3/4 wins, promoted, overlay.diff"]}' ;;
 wait)
 	echo "run $2"
 	case "$2" in
@@ -449,19 +446,10 @@ describe("the workflow tool", () => {
 			value: { status: "done", items: [] },
 			report: ["done Fix the docs in 2 items, abc"],
 		});
-		const optimize = await call({ name: "optimize", args: { workflow: "ship", limit: 4 } });
-		expect(optimize.result.structuredContent).toEqual({
-			runId: "r7",
-			state: "done",
-			result: { code: 0 },
-			value: { wins: 3, items: 4, promoted: true, overlay: {}, diff: "overlay.diff" },
-			report: ["optimized ship: 3/4 wins, promoted, overlay.diff"],
-		});
 		expect((await readFile(join(root, "args.log"), "utf8")).split("\n")).toEqual([
 			"- --word=a --all --json",
 			"ship --item=Fix the README typo --rounds=2 --serves=item:12 --json",
 			"campaign --base=develop --goal=goal.md --serves=parley:docs-goal --json",
-			"optimize --workflow=ship --limit=4 --json",
 			"",
 		]);
 	});
@@ -536,7 +524,6 @@ describe("the workflow tool", () => {
 		]);
 		expect(draw({ name: "campaign", args: { goal: "goals/docs.md" } })).toEqual(["workflow campaign docs"]);
 		expect(draw({ name: "campaign" })).toEqual(["workflow campaign"]);
-		expect(draw({ name: "optimize", args: { workflow: "ship", items: "items" } })).toEqual(["workflow optimize ship"]);
 		expect(draw({ name: "ok" })).toEqual(["workflow ok"]);
 		expect(draw({ name: "fix", args: { depth: 2, path: "src/lib" } })).toEqual(["workflow fix src/lib"]);
 		expect(draw({ name: "toString" })).toEqual(["workflow toString"]);

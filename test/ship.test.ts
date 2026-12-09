@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -520,8 +521,7 @@ export default function ({ events }) {
 		expect(again.model.calls).toEqual([]);
 	});
 
-	it("stops at the round limit, keeps the implementer's own commits, and compresses the memory", async () => {
-		await writeFile(join(root, "home", ".optmem", "compress"), "");
+	it("stops at the round limit, keeps the implementer's own commits, and cuts a long note", async () => {
 		const note = `${"/very/long/path".repeat(30)} ${"word ".repeat(80)}ends here.`;
 
 		const run = await workflows(["ship", "--json", "--rounds", "2", "Fix the README typo"], {
@@ -542,21 +542,13 @@ export default function ({ events }) {
 		expect(run.model.calls.map((call) => call.kind)).toEqual(
 			[
 				["research", "plan"],
-				["implement", "summarize", "review", "findings"],
+				["implement", "review", "findings"],
 				["implement", "review", "findings", "harvest"],
 			].flat(),
 		);
 
-		// The second note asks to compress #0-1. The long note loses its words, then the end of its first word, a path
-		// longer than a note, to fit the 280 bytes of a note.
-		expect(run.model.find("summarize")?.thinking).toBe("low");
-		expect(run.model.find("summarize")?.prompt).toMatch(/^Compress memories #0-1 [\s\S]*  #1 \S+ implementer r1: /);
-		const calls = (await readFile(join(root, "home", ".optmem", "calls.log"), "utf8")).trim().split("\n");
-		expect(calls.map((line) => JSON.parse(line).args)).toContainEqual([
-			"nap",
-			"0-1",
-			"Summary 1: README.md had wrold.",
-		]);
+		// The long note loses its words, then the end of its first word, a path longer than a note, to fit the 280
+		// bytes of a note.
 		const long = result.memory.find((line: string) => line.startsWith("#2 "));
 		const cut = long.slice("#2 ".length);
 		expect(cut).toMatch(/^implementer r1: (\/very\/long\/path)+\/[a-z/]*$/);
@@ -1247,14 +1239,15 @@ describe("workflows show", () => {
 
 		const call = (text: string) => expect.stringMatching(new RegExp(`^${text}$`));
 		const asks = (p: string, n: number) => [call(`session ${p} conversation \\d+`), ...Array(n).fill(call(`ask ${p}`))];
-		// The `memo` calls of the run memory, and the read of its notes, cut at 80 characters.
-		const memo = call('sh sh -c m="\\$HOME/\\.optmem/memo".*');
-		const notes = call("sh sh -c sed .*");
+		// The open of the run memory, the add of a note, and the read of its notes, cut at 80 characters.
+		const open = call("sh sh -c mkdir .*");
+		const add = call("sh sh -c grep .*");
+		const notes = call("sh cat .*");
 
-		// The first ask of a remembering session reads the memory with `memo wake`.
+		// The first ask of a remembering session reads the notes.
 		const remembering = (p: string, n: number) => [
 			call(`session ${p} conversation \\d+`),
-			memo,
+			notes,
 			...Array(n).fill(call(`ask ${p}`)),
 		];
 
@@ -1262,7 +1255,7 @@ describe("workflows show", () => {
 			[
 				"s0",
 				[
-					memo,
+					open,
 					call("run rpi \\S+"),
 					call("run thermoloop \\S+"),
 					call("sh git rev-parse HEAD"),
@@ -1274,7 +1267,7 @@ describe("workflows show", () => {
 				],
 			],
 			[`${rpiId}/s1`, asks("researcher", 1)],
-			[`${rpiId}/s2`, [...remembering("planner", 1), memo]],
+			[`${rpiId}/s2`, [...remembering("planner", 1), add]],
 			[
 				`${rpiId}/s3`,
 				[
@@ -1289,7 +1282,7 @@ describe("workflows show", () => {
 				[
 					call("sh git rev-parse HEAD"),
 					...remembering("implementer", 1),
-					memo,
+					add,
 					call("sh git add -A"),
 					call('sh sh -c git diff --cached --quiet \\|\\| exec git commit -q -m "\\$1" commit Fix the REA'),
 					notes,
@@ -1392,7 +1385,7 @@ describe("workflows show", () => {
 			runId: rpi?.label.split(" ")[1],
 			label: `planner conversation ${conversation}`,
 			phase: "plan",
-			args: { profile: "planner" },
+			args: { profile: "planner", key: createHash("sha256").update("memory planner").digest("hex").slice(0, 16) },
 			state: "done",
 			mark: "✓",
 			startedAt: time,
@@ -1408,9 +1401,6 @@ describe("workflows show", () => {
 
 describe("workflows show --pick", () => {
 	it("picks the agent of each step of a ship run, not the summarizer of its memory", async () => {
-		// The memory asks to compress after the note of the planner, so a summarizer runs in `plan`.
-		await writeFile(join(root, "home", ".optmem", "compress"), "1");
-
 		const run = await workflows(["ship", "--repo", ".", "Fix the README typo"], {
 			cwd: repo,
 			script: { edits: [FIXED] },
@@ -1418,9 +1408,6 @@ describe("workflows show --pick", () => {
 
 		expect(run.code).toBe(0);
 		const id = run.id ?? "";
-		const agents = (await workflows(["show", id, "--agents"], { cwd: root })).stdout;
-		const plan = agents.slice(agents.indexOf("    plan"), agents.indexOf("    implement"));
-		expect(plan).toContainEqual(expect.stringMatching(/^ +✓ Compress memories #0-1 /));
 		const asked: (readonly { readonly text: string; readonly value?: unknown }[])[] = [];
 
 		const pick = async (line: string) => {

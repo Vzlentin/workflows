@@ -1603,11 +1603,7 @@ return a + " | " + b`,
 		expect(resumed.model.calls).toEqual([]);
 	});
 
-	it.each([
-		["plain", true],
-		["OptMem", false],
-	])("adds each note of a %s store once when a resume adds the notes in another order", async (_kind, plain) => {
-		if (plain) await rm(join(root, "home", ".optmem", "memo"));
+	it("adds each note once when a resume adds the notes in another order", async () => {
 		await writeFile(
 			join(root, "x.js"),
 			`const notes = await memory()
@@ -1622,6 +1618,53 @@ return (await noteLines(notes)).join(" | ")`,
 		await writeFile(join(root, "order"), "B A A");
 		const resumed = await workflows(["resume", first.id ?? ""], { cwd: root });
 		expect([resumed.code, resumed.stdout.at(-1)]).toEqual([0, "#0 planner: A | #1 planner: B | #2 planner: A"]);
+	});
+
+	it("cuts a multi-byte note to 280 UTF-8 bytes, by words, then by characters", async () => {
+		await writeFile(
+			join(root, "x.js"),
+			`const notes = await memory()
+await notes.note("planner", undefined, ["${"日本 ".repeat(60)}", "${"é".repeat(200)}"])
+return JSON.stringify(await noteLines(notes))`,
+		);
+		const run = await workflows(["x.js"], { cwd: root });
+		expect(run.code).toBe(0);
+		const lines: string[] = JSON.parse(run.stdout.at(-1) ?? "");
+		const stored = lines.map((line) => line.replace(/^#\d+ /, ""));
+		expect(stored).toEqual([`planner: ${Array(38).fill("日本").join(" ")}`, `planner: ${"é".repeat(135)}`]);
+		expect(stored.map((line) => Buffer.byteLength(line))).toEqual([274, 279]);
+	});
+
+	it("stores a note with a lone surrogate, and counts it as the 3 bytes of U+FFFD", async () => {
+		await writeFile(
+			join(root, "x.js"),
+			`const notes = await memory()
+await notes.note("planner", undefined, ["x\\ud800${"y".repeat(300)}"])
+return JSON.stringify(await noteLines(notes))`,
+		);
+		const run = await workflows(["x.js"], { cwd: root });
+		expect([run.code, run.stderr]).toEqual([0, []]);
+		const [line = ""] = JSON.parse(run.stdout.at(-1) ?? "");
+		expect(line).toBe(`#0 planner: x\ufffd${"y".repeat(267)}`);
+		expect(Buffer.byteLength(line.slice("#0 ".length))).toBe(280);
+	});
+
+	it("starts only the first prompt of a remembering session with the notes", async () => {
+		await writeFile(
+			join(root, "x.js"),
+			`const notes = await memory()
+await notes.note("planner", 1, ["first note"])
+const s = notes.session("planner")
+await s.ask("Script: one")
+await s.ask("Script: two")
+return "done"`,
+		);
+		const run = await workflows(["x.js"], { cwd: root });
+		expect(run.code).toBe(0);
+		expect(run.model.calls.map((call) => call.prompt)).toEqual([
+			"## memory\n#0 planner r1: first note\n\nScript: one",
+			"Script: two",
+		]);
 	});
 
 	it("keeps each keyed session of a parallel branch when the branches open them in another order", async () => {
@@ -3031,7 +3074,6 @@ return [one.reply, two.reply].join(", ")`,
 			"implement: Implement a plan in the current directory, and commit the change.",
 			"judge: Judge a change (the current branch, a PR, a ref or a range) against its intent with the fixed rubric.",
 			"land: Land a change (a branch, a PR number or a run ID) on main: rebase its branch onto main when it is behind, push its branch, wait for its CI, fast-forward main, push main, and sweep the branch.",
-			"optimize: Propose prompt, skill and AGENTS.md edits from ship runs, and keep them when a blind judge prefers their diffs.",
 			"rpi: Research, plan and implement one work item, and commit it on a new branch.",
 			"ship: Ship one work item onto a new branch: research, plan, implement, review rounds, one squashed commit, and judge.",
 			"thermoloop: Review a change (the current branch, a PR, a ref or a range), and fix it in rounds until the reviewer answers SHIP.",

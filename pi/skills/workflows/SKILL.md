@@ -28,7 +28,7 @@ and judge. A run costs minutes and model calls.
 | a score of a change that exists, with no edit | `judge` | `change`, optional `item` |
 | a change (a branch, a PR number or the ID of an ended run) on `main`, after its CI passed | `land` | `change` |
 
-This skill does not cover `optimize`, `implement` or workflow scripts.
+This skill does not cover `implement` or workflow scripts.
 
 ## Write the work item or the goal
 

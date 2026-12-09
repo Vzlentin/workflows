@@ -49,13 +49,6 @@ const OUTLINES = {
 	fix: [run("implement", "fix"), run("judge", "judge")],
 	judge: [agent("judge", "judge")],
 	land: [],
-	optimize: [
-		loop("each item: baseline", [run("ship", "baseline")]),
-		agent("default", "inv"),
-		agent("default", "dom"),
-		agent("default", "compose"),
-		loop("each item: ship ─ select", [run("ship", "ship"), agent("judge", "select")]),
-	],
 } satisfies Record<string, OutlineStep[]>;
 
 /** The lines of `workflows outline` for the package scripts. */
@@ -65,7 +58,6 @@ const PACKAGE_LINES = [
 	"implement   implement",
 	"judge       judge",
 	"land",
-	"optimize    each item: baseline ─ inv ─ dom ─ compose ─ each item: ship ─ select",
 	"rpi         research ─ plan ─ implement",
 	"ship        research ─ plan ─ implement ─ review, in rounds ─ judge",
 	"thermoloop  review ─ fix, in rounds",
@@ -315,7 +307,7 @@ return 1`,
 		expect([every.code, every.stdout, every.stderr]).toEqual([
 			0,
 			[
-				...PACKAGE_LINES.slice(0, 7),
+				...PACKAGE_LINES.slice(0, 6),
 				"ship        draft ─ rounds",
 				"thermoloop  review ─ fix, in rounds",
 				"mine        ship ─ items",
@@ -329,7 +321,7 @@ return 1`,
 			0,
 			[
 				[
-					...(["campaign", "fix", "implement", "judge", "land", "optimize", "rpi"] as const).map((workflow) =>
+					...(["campaign", "fix", "implement", "judge", "land", "rpi"] as const).map((workflow) =>
 						expect.objectContaining({ workflow, outline: OUTLINES[workflow] }),
 					),
 					plainEntry("ship", own),

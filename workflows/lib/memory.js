@@ -1,38 +1,30 @@
-// Script lib: the run memory, an OptMem store, or a plain file of notes when `memo` of OptMem is missing.
+// Script lib: the run memory, a plain file of `#<k> <note>` lines.
 
-// The command that installs OptMem.
-const MEMO_INSTALL = "curl -fsSL https://raw.githubusercontent.com/VictorTaelin/OptMem/main/install.sh | sh";
-
-// The prefix of every `memo` call: `sh -c "${MEMO} ..." memo <store> <args>` runs with `$m`, the user's `memo`, and
-// with `MEMORY_DIR` set to the store, so that a run never writes to the user's own memory.
-const MEMO =
-	`m="$HOME/.optmem/memo"; [ -x "$m" ] || { echo "workflows: memo of OptMem is missing at $m. Install it with: ` +
-	`${MEMO_INSTALL}" >&2; exit 1; }; export MEMORY_DIR="$1"; shift;`;
-
-// Without `memo`, the store is this file of `#<k> <note>` lines in the store folder, with no summaries.
+// The file of the notes in the store folder.
 const PLAIN = "notes.txt";
 
-// The file of the keys of the notes in a store, one line each. In a plain store, the number of a note is the line of
-// its key, from 0.
+// The file of the keys of the notes in a store, one line each. The number of a note is the line of its key, from 0.
 const NOTE_KEYS = "notes.keys";
-
-// The most summaries that one note or wake answers before it fails.
-const COMPRESS_PASSES = 64;
 
 // The count of the adds of each stored note line in this execution, for the key `<runId>/<line>.<n>` of the next one.
 const noteAdds = new Map();
 
-// The longest note that `memo note` and `memo nap` take, in UTF-8 bytes.
+// The longest note, in UTF-8 bytes.
 const NOTE_BYTES = 280;
 
-/** Runs `memo <args>` on the store `path`, and returns its output. */
-function memo(path, ...args) {
-	return sh(["sh", "-c", `${MEMO} "$m" "$@"`, "memo", path, ...args]);
-}
-
-/** The UTF-8 length of `text`: the sandbox has no `TextEncoder`. */
+/**
+ * The UTF-8 length of `text`: the sandbox has no `TextEncoder`. A lone surrogate counts 3 bytes, the size of U+FFFD,
+ * which replaces it in UTF-8.
+ */
 function bytesOf(text) {
-	return encodeURIComponent(text).replace(/%../g, "x").length;
+	let bytes = 0;
+
+	for (const char of text) {
+		const code = char.codePointAt(0);
+		bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+	}
+
+	return bytes;
 }
 
 /**
@@ -56,147 +48,39 @@ function cutNote(head, text) {
 }
 
 /**
- * Opens the store `<runDir>/memory`: an OptMem store, or, without `memo`, a plain store. Returns whether it is plain.
- */
-async function openStore() {
-	const path = `${runDir}/memory`;
-
-	// `wake` splits an output above PART_CHARS (20000 bytes by default) into parts, and its 96 lines of notes can reach
-	// about 29 KB. One part keeps the section whole.
-	const opened = await sh([
-		"sh",
-		"-c",
-		'm="$HOME/.optmem/memo"; if [ -x "$m" ]; then export MEMORY_DIR="$1"; "$m" init >/dev/null && ' +
-			'"$m" config PART_CHARS=100000 >/dev/null && echo optmem; else mkdir -p "$1" && touch "$1/$2" && echo plain; fi',
-		"memory",
-		path,
-		PLAIN,
-	]);
-
-	const plain = opened === "plain";
-
-	if (plain) {
-		log(
-			"memo of OptMem is missing, so the run memory keeps plain notes without summaries. Install it with: " +
-				MEMO_INSTALL,
-		);
-	}
-
-	return { path, plain };
-}
-
-/** The first words of the compression prompt of `memo`, at the start of its first line. */
-const PROMPT_HEADER = "Compress memories #";
-
-/** The last line of a compression request of `memo`, with the block `<lo>-<hi>` to summarize. */
-const RUN_LINE = /^Run: .+ nap (\d+)-(\d+) "<your line>"$/;
-
-/**
- * The compression that the output of `memo` asks for, as `{ prompt, lo, hi }`, or undefined. `memo` prints its request
- * last, so only a run line at the end asks: a note that holds the same words asks nothing.
- */
-function requestOf(output) {
-	const lines = output.trimEnd().split("\n");
-	const last = lines.at(-1);
-	const run = RUN_LINE.exec(last);
-
-	if (run === null) {
-		return undefined;
-	}
-
-	const start = lines.findLastIndex((line) => line.startsWith(PROMPT_HEADER));
-
-	if (start === -1) {
-		throw new Error(`memo asked for a compression without its prompt: ${last}`);
-	}
-
-	return { prompt: lines.slice(start, -1).join("\n").trim(), lo: run[1], hi: run[2] };
-}
-
-/** The OptMem store `path`, through `memo`. */
-function optmemStore(path) {
-	// Answers each compression that `output` asks for with a summarizer turn, until none is left.
-	const compress = async (output) => {
-		for (let pass = 0, asked = requestOf(output); asked !== undefined; pass++, asked = requestOf(output)) {
-			if (pass === COMPRESS_PASSES) {
-				throw new Error(`memo still asks for compressions after ${COMPRESS_PASSES} summaries`);
-			}
-
-			const answer = "When you are done, answer with only the one line, with no other text.";
-			const summary = await agent(`${asked.prompt}\n\n${answer}`, { as: "summarizer" });
-
-			const line = cutNote("", oneLine(String(summary)));
-			output = await memo(path, "nap", `${asked.lo}-${asked.hi}`, line);
-		}
-	};
-
-	return {
-		wake: async () => {
-			const woken = await memo(path, "wake");
-			await compress(woken);
-
-			return woken;
-		},
-		// Writes the key `key` in `<path>/notes.keys` after the note `line`: an add that runs again finds its key and
-		// adds no note.
-		add: async (key, line) => {
-			const output = await sh([
-				"sh",
-				"-c",
-				`${MEMO} grep -qxF "$1" "$MEMORY_DIR/${NOTE_KEYS}" 2>/dev/null && exit 0; ` +
-					`"$m" note "$2" && printf "%s\\n" "$1" >> "$MEMORY_DIR/${NOTE_KEYS}"`,
-				"memo",
-				path,
-				key,
-				line,
-			]);
-
-			await compress(output);
-		},
-		// The notes as `#<k> <note>`, read from `LOG.txt`, whose fixed-width records of OptMem are `#<k> <date> <note>`
-		// padded with spaces: `memo recall` stops at 20000 bytes.
-		text: () => sh(["sh", "-c", `sed -e 's/ *$//' -e 's/^\\(#[0-9]*\\) [0-9-]* /\\1 /' "$1/LOG.txt"`, "memory", path]),
-	};
-}
-
-/**
- * The plain store `path`: the file `<path>/notes.txt`, with one `#<k> <note>` line for each note. `add(key, line)` writes
- * `key` in `<path>/notes.keys`, and `<k>` is the line of its key. An add that runs again finds its key and its line, and
- * an add that runs at the same time as another appends another key.
- */
-function plainStore(path) {
-	const file = `${path}/${PLAIN}`;
-	const read = () => sh(["cat", file]);
-
-	return {
-		wake: read,
-		add: async (key, line) => {
-			await sh([
-				"sh",
-				"-c",
-				'grep -qxF "$3" "$2" 2>/dev/null || printf "%s\\n" "$3" >> "$2"; ' +
-					'k=$(($(grep -nxF "$3" "$2" | head -n 1 | cut -d: -f1) - 1)); ' +
-					'grep -q "^#$k " "$1" || printf "#%d %s\\n" "$k" "$4" >> "$1"',
-				"memory",
-				file,
-				`${path}/${NOTE_KEYS}`,
-				key,
-				line,
-			]);
-		},
-		text: read,
-	};
-}
-
-/**
  * The run memory of `ref`, the `.ref` of the memory of a caller. Without `ref.path`, opens the store
  * `<runDir>/memory`. `ref.item` is the number of the campaign part that the notes come from.
  */
 async function memory(ref = {}) {
 	const opened = ref.path === undefined;
-	const { path, plain } = opened ? await openStore() : ref;
+	const path = ref.path ?? `${runDir}/memory`;
 	const { item } = ref;
-	const store = plain ? plainStore(path) : optmemStore(path);
+
+	if (opened) await sh(["sh", "-c", 'mkdir -p "$1" && touch "$1/$2"', "memory", path, PLAIN]);
+
+	// The file `<path>/notes.txt`, with one `#<k> <note>` line for each note.
+	const file = `${path}/${PLAIN}`;
+	const read = () => sh(["cat", file]);
+
+	/**
+	 * Writes `key` in `<path>/notes.keys` and `line` as `#<k> <line>`, where `<k>` is the line of the key. An add that
+	 * runs again finds its key and its line, and an add that runs at the same time as another appends another key.
+	 */
+	const add = async (key, line) => {
+		await sh([
+			"sh",
+			"-c",
+			'grep -qxF "$3" "$2" 2>/dev/null || printf "%s\\n" "$3" >> "$2"; ' +
+				'k=$(($(grep -nxF "$3" "$2" | head -n 1 | cut -d: -f1) - 1)); ' +
+				'grep -q "^#$k " "$1" || printf "#%d %s\\n" "$k" "$4" >> "$1"',
+			"memory",
+			file,
+			`${path}/${NOTE_KEYS}`,
+			key,
+			line,
+		]);
+	};
+
 	const prefix = item === undefined ? "" : `part ${item} `;
 
 	const note = async (author, round, texts) => {
@@ -209,12 +93,12 @@ async function memory(ref = {}) {
 			const stored = cutNote(`${prefix}${by}: `, line);
 			const n = (noteAdds.get(stored) ?? 0) + 1;
 			noteAdds.set(stored, n);
-			await store.add(`${runId}/${stored}.${n}`, stored);
+			await add(`${runId}/${stored}.${n}`, stored);
 		}
 	};
 
 	const remembering = (name) => {
-		const s = session(name);
+		const s = session({ as: name, key: `memory ${name}` });
 		let first = true;
 
 		// Only the first prompt gets the notes: the session keeps them in its history.
@@ -222,10 +106,7 @@ async function memory(ref = {}) {
 			if (!first) return s.ask(await prompt, options);
 			first = false;
 
-			const lines = (await store.wake())
-				.split("\n")
-				.filter((line) => /^#\d+(-\d+)? /.test(line))
-				.map((line) => line.replace(/^#(\d+) \d{4}-\d{2}-\d{2} /, "#$1 "));
+			const lines = (await read()).split("\n").filter(Boolean);
 
 			const text = await prompt;
 
@@ -265,7 +146,7 @@ async function memory(ref = {}) {
 
 	// One `summarizer` turn on the notes, with no turn when there are none. The notes do not change.
 	const harvest = async (work, outcome) => {
-		const notes = (await store.text()).trim();
+		const notes = (await read()).trim();
 
 		if (notes === "") return [];
 
@@ -302,12 +183,12 @@ async function memory(ref = {}) {
 	};
 
 	return {
-		ref: { path, plain, item },
+		ref: { path, item },
 		note,
 		finish,
 		session: remembering,
 		get text() {
-			return store.text();
+			return read();
 		},
 	};
 }

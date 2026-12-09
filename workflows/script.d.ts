@@ -298,8 +298,6 @@ type RememberingSession = {
 /** Where a run memory is, and the campaign part of its notes. A child run that gets it goes on with the same memory. */
 type MemoryRef = {
 	readonly path?: string;
-	/** The store is the plain file `<path>/notes.txt`, as `memo` was missing when the store opened. */
-	readonly plain?: boolean;
 	readonly item?: number;
 };
 
@@ -310,12 +308,11 @@ type MemoryRef = {
 type Lesson = { cue: string; lesson: string; evidence: string };
 
 /**
- * The run memory of `ref`: an OptMem store, through the user's `$HOME/.optmem/memo`, or a plain store of `#<k> <note>`
- * lines with no summaries. Without `ref.path`, opens the store `<runDir>/memory`, plain when `memo` is missing. A note
- * is the line `[item <item> ]<author>[ r<round>]: <note>`, cut to 280 bytes.
+ * The run memory of `ref`: the file `<path>/notes.txt` of `#<k> <note>` lines. Without `ref.path`, opens the store
+ * `<runDir>/memory`. A note is the line `[part <item> ]<author>[ r<round>]: <note>`, cut to 280 UTF-8 bytes.
  */
 declare function memory(ref?: MemoryRef): Promise<{
-	readonly ref: MemoryRef & { readonly path: string; readonly plain: boolean };
+	readonly ref: MemoryRef & { readonly path: string };
 	/**
 	 * `result` as it is when `ref.path` was given. Else `result` with `lessons` and a report line
 	 * `  lesson <cue>: <lesson> (<evidence>)` for each one. The lessons are `[]` with no turn when there are no notes,
@@ -325,9 +322,12 @@ declare function memory(ref?: MemoryRef): Promise<{
 	 * does not start with `run:`.
 	 */
 	finish<T extends { report: string[]; memory?: Json }>(item: string, result: T): Promise<T & { lessons?: Lesson[] }>;
-	/** Adds each note, and answers each compression that `memo` asks for with a `summarizer` turn. */
+	/** Adds each note. A note that runs again on a resume is not added again. */
 	note(author: string, round: number | undefined, notes: readonly string[]): Promise<void>;
-	/** A session whose first prompt starts with a `## memory` section of the notes. */
+	/**
+	 * A session of the role `name`, with the key `memory <name>`, whose first prompt starts with a `## memory` section of
+	 * the notes.
+	 */
 	session(name: string): RememberingSession;
 	/** The notes, one `#<k> <note>` line each. */
 	readonly text: Promise<string>;
