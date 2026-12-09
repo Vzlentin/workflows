@@ -28,6 +28,7 @@ export default defineConfig({
 			"workflows/script.d.ts",
 			".release-please-manifest.json",
 			"**/*.md",
+			"test/fixtures/contract-schemas.json",
 		],
 	},
 	lint: {

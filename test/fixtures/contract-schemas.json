@@ -1,0 +1,2873 @@
+{
+	"RECEIVED_REQUEST": {
+		"type": "object",
+		"required": [
+			"type",
+			"caller",
+			"runId",
+			"task"
+		],
+		"properties": {
+			"type": {
+				"type": "string",
+				"const": "workflows.received"
+			},
+			"caller": {
+				"type": "string",
+				"minLength": 1
+			},
+			"runId": {
+				"type": "string",
+				"minLength": 1
+			},
+			"task": {
+				"type": "integer",
+				"minimum": 0
+			}
+		}
+	},
+	"RECEIVED_REPLY": {
+		"type": "object",
+		"required": [
+			"taken"
+		],
+		"properties": {
+			"taken": {
+				"type": "boolean"
+			}
+		}
+	},
+	"SEEN": {
+		"type": "object",
+		"required": [
+			"lastTaskId",
+			"pending"
+		],
+		"properties": {
+			"lastTaskId": {
+				"type": "integer"
+			},
+			"pending": {
+				"type": "array",
+				"items": {
+					"type": "integer"
+				}
+			}
+		}
+	},
+	"CATCH_UP": {
+		"type": "object",
+		"required": [
+			"runs"
+		],
+		"properties": {
+			"runs": {
+				"type": "array",
+				"items": {
+					"type": "object",
+					"required": [
+						"task",
+						"runId",
+						"workflow",
+						"state",
+						"sessions"
+					],
+					"properties": {
+						"task": {
+							"type": "integer"
+						},
+						"runId": {
+							"type": "string"
+						},
+						"workflow": {
+							"type": "string"
+						},
+						"state": {
+							"anyOf": [
+								{
+									"type": "string",
+									"const": "running"
+								},
+								{
+									"type": "string",
+									"const": "earlier-version"
+								},
+								{
+									"type": "string",
+									"const": "later-version"
+								},
+								{
+									"type": "string",
+									"const": "waiting"
+								},
+								{
+									"type": "string",
+									"const": "done"
+								},
+								{
+									"type": "string",
+									"const": "failed"
+								},
+								{
+									"type": "string",
+									"const": "aborted"
+								},
+								{
+									"type": "string",
+									"const": "orphaned"
+								}
+							]
+						},
+						"result": {
+							"type": "object",
+							"required": [
+								"code"
+							],
+							"properties": {
+								"status": {
+									"type": "string"
+								},
+								"code": {
+									"type": "integer"
+								},
+								"score": {
+									"type": "number"
+								}
+							},
+							"additionalProperties": false
+						},
+						"subject": {
+							"type": "string"
+						},
+						"branch": {
+							"type": "string"
+						},
+						"head": {
+							"type": "string"
+						},
+						"divergence": {
+							"type": "string"
+						},
+						"lessons": {
+							"type": "array",
+							"items": {}
+						},
+						"sessions": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"required": [
+									"run",
+									"conversation"
+								],
+								"properties": {
+									"run": {
+										"type": "string"
+									},
+									"conversation": {
+										"type": "integer"
+									},
+									"key": {
+										"type": "string"
+									},
+									"label": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					},
+					"additionalProperties": false
+				}
+			},
+			"lost": {
+				"type": "array",
+				"items": {
+					"type": "object",
+					"required": [
+						"task",
+						"reason"
+					],
+					"properties": {
+						"task": {
+							"type": "integer"
+						},
+						"reason": {
+							"type": "string"
+						}
+					},
+					"additionalProperties": false
+				}
+			}
+		},
+		"additionalProperties": false
+	},
+	"PARAMETERS": {
+		"type": "object",
+		"properties": {
+			"name": {
+				"type": "string",
+				"description": "`ship`, `campaign`, or the name of a workflow script; not a command such as `list` or `sweep`"
+			},
+			"script": {
+				"type": "string",
+				"description": "An inline workflow script"
+			},
+			"resume": {
+				"type": "string",
+				"description": "The ID of a run to continue"
+			},
+			"answer": {
+				"type": "string",
+				"description": "With `resume`: the answer to the question of a waiting run"
+			},
+			"save": {
+				"type": "object",
+				"required": [
+					"runId",
+					"name"
+				],
+				"properties": {
+					"runId": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string",
+						"description": "Lowercase letters, digits and -"
+					},
+					"force": {
+						"type": "boolean",
+						"description": "Replace a workflow of that name"
+					}
+				},
+				"description": "Writes the script of the run to .workflows/scripts/<name>.js of the project"
+			},
+			"serves": {
+				"type": "string",
+				"description": "With `name` or `script`: a label of the run, such as `item:<id>`, that the host checks"
+			},
+			"args": {
+				"type": "object",
+				"patternProperties": {
+					"^.*$": {}
+				}
+			},
+			"background": {
+				"type": "boolean",
+				"description": "With `name`, `script` or `resume`: start the run and return at once; its result comes as a message in this conversation, which drives the run"
+			},
+			"cwd": {
+				"type": "string",
+				"description": "With `name` or `script`: the absolute path of the directory to start the run in, instead of the directory of this conversation"
+			}
+		}
+	},
+	"OUTCOME": {
+		"anyOf": [
+			{
+				"type": "object",
+				"required": [
+					"runId",
+					"state",
+					"result",
+					"value",
+					"report"
+				],
+				"properties": {
+					"runId": {
+						"type": "string"
+					},
+					"state": {
+						"type": "string",
+						"const": "done"
+					},
+					"result": {
+						"type": "object",
+						"required": [
+							"code"
+						],
+						"properties": {
+							"status": {
+								"type": "string"
+							},
+							"code": {
+								"type": "integer"
+							},
+							"score": {
+								"type": "number"
+							}
+						},
+						"additionalProperties": false
+					},
+					"value": {
+						"$defs": {
+							"Json": {
+								"anyOf": [
+									{
+										"type": "null"
+									},
+									{
+										"type": "boolean"
+									},
+									{
+										"type": "number"
+									},
+									{
+										"type": "string"
+									},
+									{
+										"type": "array",
+										"items": {
+											"$ref": "Json"
+										}
+									},
+									{
+										"type": "object",
+										"patternProperties": {
+											"^.*$": {
+												"$ref": "Json"
+											}
+										}
+									}
+								],
+								"$id": "Json"
+							}
+						},
+						"$ref": "Json"
+					},
+					"report": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				},
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"required": [
+					"runId",
+					"state",
+					"question",
+					"result",
+					"value",
+					"report"
+				],
+				"properties": {
+					"runId": {
+						"type": "string"
+					},
+					"state": {
+						"type": "string",
+						"const": "waiting"
+					},
+					"question": {
+						"type": "string"
+					},
+					"result": {
+						"type": "object",
+						"required": [
+							"code"
+						],
+						"properties": {
+							"status": {
+								"type": "string"
+							},
+							"code": {
+								"type": "integer"
+							},
+							"score": {
+								"type": "number"
+							}
+						},
+						"additionalProperties": false
+					},
+					"value": {
+						"$defs": {
+							"Json": {
+								"anyOf": [
+									{
+										"type": "null"
+									},
+									{
+										"type": "boolean"
+									},
+									{
+										"type": "number"
+									},
+									{
+										"type": "string"
+									},
+									{
+										"type": "array",
+										"items": {
+											"$ref": "Json"
+										}
+									},
+									{
+										"type": "object",
+										"patternProperties": {
+											"^.*$": {
+												"$ref": "Json"
+											}
+										}
+									}
+								],
+								"$id": "Json"
+							}
+						},
+						"$ref": "Json"
+					},
+					"report": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				},
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"required": [
+					"runId",
+					"state",
+					"error"
+				],
+				"properties": {
+					"runId": {
+						"type": "string"
+					},
+					"state": {
+						"anyOf": [
+							{
+								"type": "string",
+								"const": "failed"
+							},
+							{
+								"type": "string",
+								"const": "orphaned"
+							}
+						]
+					},
+					"error": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"required": [
+					"runId",
+					"state"
+				],
+				"properties": {
+					"runId": {
+						"type": "string"
+					},
+					"state": {
+						"type": "string",
+						"const": "aborted"
+					}
+				},
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"required": [
+					"runId",
+					"state",
+					"follow",
+					"workflow",
+					"repository",
+					"posts"
+				],
+				"properties": {
+					"runId": {
+						"type": "string"
+					},
+					"state": {
+						"type": "string",
+						"const": "running"
+					},
+					"follow": {
+						"type": "string",
+						"const": "started"
+					},
+					"workflow": {
+						"type": "string"
+					},
+					"repository": {
+						"type": "string"
+					},
+					"posts": {
+						"type": "boolean"
+					}
+				},
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"required": [
+					"runId",
+					"state",
+					"follow"
+				],
+				"properties": {
+					"runId": {
+						"type": "string"
+					},
+					"state": {
+						"type": "string",
+						"const": "running"
+					},
+					"follow": {
+						"anyOf": [
+							{
+								"type": "string",
+								"const": "detached"
+							},
+							{
+								"type": "string",
+								"const": "host-stopped"
+							}
+						]
+					}
+				},
+				"additionalProperties": false
+			}
+		]
+	},
+	"CALL_RECORD": {
+		"anyOf": [
+			{
+				"type": "object",
+				"required": [
+					"kind",
+					"args",
+					"phase",
+					"startedAt"
+				],
+				"properties": {
+					"kind": {
+						"type": "string",
+						"const": "session"
+					},
+					"args": {
+						"type": "object",
+						"required": [
+							"profile"
+						],
+						"properties": {
+							"profile": {
+								"type": "string"
+							},
+							"provider": {
+								"type": "string"
+							},
+							"model": {
+								"type": "string"
+							},
+							"thinking": {
+								"type": "string"
+							},
+							"key": {
+								"type": "string"
+							}
+						},
+						"additionalProperties": false
+					},
+					"phase": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"startedAt": {
+						"type": "string"
+					},
+					"end": {
+						"anyOf": [
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at",
+									"result"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "done"
+									},
+									"at": {
+										"type": "string"
+									},
+									"result": {
+										"$defs": {
+											"Json": {
+												"anyOf": [
+													{
+														"type": "null"
+													},
+													{
+														"type": "boolean"
+													},
+													{
+														"type": "number"
+													},
+													{
+														"type": "string"
+													},
+													{
+														"type": "array",
+														"items": {
+															"$ref": "Json"
+														}
+													},
+													{
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {
+																"$ref": "Json"
+															}
+														}
+													}
+												],
+												"$id": "Json"
+											}
+										},
+										"$ref": "Json"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at",
+									"error"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "failed"
+									},
+									"at": {
+										"type": "string"
+									},
+									"error": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "cancelled"
+									},
+									"at": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							}
+						]
+					},
+					"task": {
+						"type": "number"
+					},
+					"conversation": {
+						"type": "number"
+					},
+					"model": {
+						"type": "object",
+						"required": [
+							"provider",
+							"model"
+						],
+						"properties": {
+							"provider": {
+								"type": "string"
+							},
+							"model": {
+								"type": "string"
+							},
+							"thinking": {
+								"type": "string"
+							}
+						},
+						"additionalProperties": false
+					}
+				},
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"required": [
+					"kind",
+					"args",
+					"phase",
+					"startedAt"
+				],
+				"properties": {
+					"kind": {
+						"type": "string",
+						"const": "ask"
+					},
+					"args": {
+						"type": "object",
+						"required": [
+							"conversation",
+							"prompt",
+							"schema"
+						],
+						"properties": {
+							"conversation": {
+								"type": "number"
+							},
+							"prompt": {
+								"type": "string"
+							},
+							"schema": {
+								"anyOf": [
+									{
+										"type": "object",
+										"patternProperties": {
+											"^.*$": {
+												"$defs": {
+													"Json": {
+														"anyOf": [
+															{
+																"type": "null"
+															},
+															{
+																"type": "boolean"
+															},
+															{
+																"type": "number"
+															},
+															{
+																"type": "string"
+															},
+															{
+																"type": "array",
+																"items": {
+																	"$ref": "Json"
+																}
+															},
+															{
+																"type": "object",
+																"patternProperties": {
+																	"^.*$": {
+																		"$ref": "Json"
+																	}
+																}
+															}
+														],
+														"$id": "Json"
+													}
+												},
+												"$ref": "Json"
+											}
+										}
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"settle": {
+								"type": "boolean",
+								"const": true
+							}
+						},
+						"additionalProperties": false
+					},
+					"phase": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"startedAt": {
+						"type": "string"
+					},
+					"end": {
+						"anyOf": [
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at",
+									"result"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "done"
+									},
+									"at": {
+										"type": "string"
+									},
+									"result": {
+										"$defs": {
+											"Json": {
+												"anyOf": [
+													{
+														"type": "null"
+													},
+													{
+														"type": "boolean"
+													},
+													{
+														"type": "number"
+													},
+													{
+														"type": "string"
+													},
+													{
+														"type": "array",
+														"items": {
+															"$ref": "Json"
+														}
+													},
+													{
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {
+																"$ref": "Json"
+															}
+														}
+													}
+												],
+												"$id": "Json"
+											}
+										},
+										"$ref": "Json"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at",
+									"error"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "failed"
+									},
+									"at": {
+										"type": "string"
+									},
+									"error": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "cancelled"
+									},
+									"at": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							}
+						]
+					},
+					"task": {
+						"type": "number"
+					}
+				},
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"required": [
+					"kind",
+					"args",
+					"phase",
+					"startedAt"
+				],
+				"properties": {
+					"kind": {
+						"type": "string",
+						"const": "sh"
+					},
+					"args": {
+						"type": "object",
+						"required": [
+							"cmd",
+							"check"
+						],
+						"properties": {
+							"cmd": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									}
+								]
+							},
+							"check": {
+								"type": "boolean"
+							},
+							"settle": {
+								"type": "boolean",
+								"const": true
+							}
+						},
+						"additionalProperties": false
+					},
+					"phase": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"startedAt": {
+						"type": "string"
+					},
+					"end": {
+						"anyOf": [
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at",
+									"result"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "done"
+									},
+									"at": {
+										"type": "string"
+									},
+									"result": {
+										"$defs": {
+											"Json": {
+												"anyOf": [
+													{
+														"type": "null"
+													},
+													{
+														"type": "boolean"
+													},
+													{
+														"type": "number"
+													},
+													{
+														"type": "string"
+													},
+													{
+														"type": "array",
+														"items": {
+															"$ref": "Json"
+														}
+													},
+													{
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {
+																"$ref": "Json"
+															}
+														}
+													}
+												],
+												"$id": "Json"
+											}
+										},
+										"$ref": "Json"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at",
+									"error"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "failed"
+									},
+									"at": {
+										"type": "string"
+									},
+									"error": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "cancelled"
+									},
+									"at": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							}
+						]
+					},
+					"task": {
+						"type": "number"
+					},
+					"output": {
+						"type": "object",
+						"required": [
+							"code",
+							"stdout",
+							"stderr"
+						],
+						"properties": {
+							"code": {
+								"type": "number"
+							},
+							"stdout": {
+								"type": "string"
+							},
+							"stderr": {
+								"type": "string"
+							}
+						},
+						"additionalProperties": false
+					}
+				},
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"required": [
+					"kind",
+					"args",
+					"phase",
+					"startedAt"
+				],
+				"properties": {
+					"kind": {
+						"type": "string",
+						"const": "ok"
+					},
+					"args": {
+						"type": "object",
+						"required": [
+							"cmd",
+							"check"
+						],
+						"properties": {
+							"cmd": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									}
+								]
+							},
+							"check": {
+								"type": "boolean"
+							}
+						},
+						"additionalProperties": false
+					},
+					"phase": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"startedAt": {
+						"type": "string"
+					},
+					"end": {
+						"anyOf": [
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at",
+									"result"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "done"
+									},
+									"at": {
+										"type": "string"
+									},
+									"result": {
+										"$defs": {
+											"Json": {
+												"anyOf": [
+													{
+														"type": "null"
+													},
+													{
+														"type": "boolean"
+													},
+													{
+														"type": "number"
+													},
+													{
+														"type": "string"
+													},
+													{
+														"type": "array",
+														"items": {
+															"$ref": "Json"
+														}
+													},
+													{
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {
+																"$ref": "Json"
+															}
+														}
+													}
+												],
+												"$id": "Json"
+											}
+										},
+										"$ref": "Json"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at",
+									"error"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "failed"
+									},
+									"at": {
+										"type": "string"
+									},
+									"error": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "cancelled"
+									},
+									"at": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							}
+						]
+					},
+					"task": {
+						"type": "number"
+					}
+				},
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"required": [
+					"kind",
+					"args",
+					"phase",
+					"startedAt"
+				],
+				"properties": {
+					"kind": {
+						"type": "string",
+						"const": "run"
+					},
+					"args": {
+						"type": "object",
+						"required": [
+							"name",
+							"args"
+						],
+						"properties": {
+							"name": {
+								"type": "string"
+							},
+							"args": {
+								"type": "object",
+								"patternProperties": {
+									"^.*$": {
+										"$defs": {
+											"Json": {
+												"anyOf": [
+													{
+														"type": "null"
+													},
+													{
+														"type": "boolean"
+													},
+													{
+														"type": "number"
+													},
+													{
+														"type": "string"
+													},
+													{
+														"type": "array",
+														"items": {
+															"$ref": "Json"
+														}
+													},
+													{
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {
+																"$ref": "Json"
+															}
+														}
+													}
+												],
+												"$id": "Json"
+											}
+										},
+										"$ref": "Json"
+									}
+								}
+							}
+						},
+						"additionalProperties": false
+					},
+					"phase": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"startedAt": {
+						"type": "string"
+					},
+					"end": {
+						"anyOf": [
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at",
+									"result"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "done"
+									},
+									"at": {
+										"type": "string"
+									},
+									"result": {
+										"$defs": {
+											"Json": {
+												"anyOf": [
+													{
+														"type": "null"
+													},
+													{
+														"type": "boolean"
+													},
+													{
+														"type": "number"
+													},
+													{
+														"type": "string"
+													},
+													{
+														"type": "array",
+														"items": {
+															"$ref": "Json"
+														}
+													},
+													{
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {
+																"$ref": "Json"
+															}
+														}
+													}
+												],
+												"$id": "Json"
+											}
+										},
+										"$ref": "Json"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at",
+									"error"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "failed"
+									},
+									"at": {
+										"type": "string"
+									},
+									"error": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "cancelled"
+									},
+									"at": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							}
+						]
+					},
+					"task": {
+						"type": "number"
+					},
+					"child": {
+						"type": "object",
+						"required": [
+							"task",
+							"runId"
+						],
+						"properties": {
+							"task": {
+								"type": "number"
+							},
+							"runId": {
+								"type": "string"
+							}
+						},
+						"additionalProperties": false
+					},
+					"childRun": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"required": [
+					"kind",
+					"args",
+					"phase",
+					"startedAt"
+				],
+				"properties": {
+					"kind": {
+						"type": "string",
+						"const": "input"
+					},
+					"args": {
+						"type": "object",
+						"required": [
+							"question"
+						],
+						"properties": {
+							"question": {
+								"type": "string"
+							}
+						},
+						"additionalProperties": false
+					},
+					"phase": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"startedAt": {
+						"type": "string"
+					},
+					"end": {
+						"anyOf": [
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at",
+									"result"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "done"
+									},
+									"at": {
+										"type": "string"
+									},
+									"result": {
+										"$defs": {
+											"Json": {
+												"anyOf": [
+													{
+														"type": "null"
+													},
+													{
+														"type": "boolean"
+													},
+													{
+														"type": "number"
+													},
+													{
+														"type": "string"
+													},
+													{
+														"type": "array",
+														"items": {
+															"$ref": "Json"
+														}
+													},
+													{
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {
+																"$ref": "Json"
+															}
+														}
+													}
+												],
+												"$id": "Json"
+											}
+										},
+										"$ref": "Json"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at",
+									"error"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "failed"
+									},
+									"at": {
+										"type": "string"
+									},
+									"error": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "cancelled"
+									},
+									"at": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							}
+						]
+					},
+					"task": {
+						"type": "number"
+					},
+					"ask": {
+						"type": "number"
+					}
+				},
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"required": [
+					"kind",
+					"args",
+					"phase",
+					"startedAt"
+				],
+				"properties": {
+					"kind": {
+						"type": "string",
+						"const": "pastRuns"
+					},
+					"args": {
+						"type": "object",
+						"required": [
+							"workflow",
+							"options"
+						],
+						"properties": {
+							"workflow": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"options": {
+								"type": "object",
+								"properties": {
+									"runs": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									},
+									"limit": {
+										"type": "integer",
+										"minimum": 0
+									}
+								},
+								"additionalProperties": false
+							}
+						},
+						"additionalProperties": false
+					},
+					"phase": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"startedAt": {
+						"type": "string"
+					},
+					"end": {
+						"anyOf": [
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at",
+									"result"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "done"
+									},
+									"at": {
+										"type": "string"
+									},
+									"result": {
+										"$defs": {
+											"Json": {
+												"anyOf": [
+													{
+														"type": "null"
+													},
+													{
+														"type": "boolean"
+													},
+													{
+														"type": "number"
+													},
+													{
+														"type": "string"
+													},
+													{
+														"type": "array",
+														"items": {
+															"$ref": "Json"
+														}
+													},
+													{
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {
+																"$ref": "Json"
+															}
+														}
+													}
+												],
+												"$id": "Json"
+											}
+										},
+										"$ref": "Json"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at",
+									"error"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "failed"
+									},
+									"at": {
+										"type": "string"
+									},
+									"error": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "cancelled"
+									},
+									"at": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							}
+						]
+					},
+					"task": {
+						"type": "number"
+					}
+				},
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"required": [
+					"kind",
+					"args",
+					"phase",
+					"startedAt"
+				],
+				"properties": {
+					"kind": {
+						"type": "string",
+						"const": "todo"
+					},
+					"args": {
+						"anyOf": [
+							{
+								"type": "object",
+								"required": [
+									"action",
+									"text"
+								],
+								"properties": {
+									"action": {
+										"type": "string",
+										"const": "add"
+									},
+									"text": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"action",
+									"id",
+									"state"
+								],
+								"properties": {
+									"action": {
+										"type": "string",
+										"const": "set"
+									},
+									"id": {
+										"type": "integer",
+										"minimum": 1
+									},
+									"state": {
+										"enum": [
+											"open",
+											"doing",
+											"done",
+											"dropped"
+										]
+									},
+									"text": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"action"
+								],
+								"properties": {
+									"action": {
+										"type": "string",
+										"const": "list"
+									}
+								},
+								"additionalProperties": false
+							}
+						]
+					},
+					"phase": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"startedAt": {
+						"type": "string"
+					},
+					"end": {
+						"anyOf": [
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at",
+									"result"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "done"
+									},
+									"at": {
+										"type": "string"
+									},
+									"result": {
+										"$defs": {
+											"Json": {
+												"anyOf": [
+													{
+														"type": "null"
+													},
+													{
+														"type": "boolean"
+													},
+													{
+														"type": "number"
+													},
+													{
+														"type": "string"
+													},
+													{
+														"type": "array",
+														"items": {
+															"$ref": "Json"
+														}
+													},
+													{
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {
+																"$ref": "Json"
+															}
+														}
+													}
+												],
+												"$id": "Json"
+											}
+										},
+										"$ref": "Json"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at",
+									"error"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "failed"
+									},
+									"at": {
+										"type": "string"
+									},
+									"error": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "cancelled"
+									},
+									"at": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							}
+						]
+					},
+					"task": {
+						"type": "number"
+					}
+				},
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"required": [
+					"kind",
+					"args",
+					"phase",
+					"startedAt"
+				],
+				"properties": {
+					"kind": {
+						"type": "string",
+						"const": "harness"
+					},
+					"args": {
+						"type": "object",
+						"required": [
+							"type"
+						],
+						"properties": {
+							"type": {
+								"type": "string",
+								"minLength": 1
+							}
+						},
+						"additionalProperties": {
+							"$defs": {
+								"Json": {
+									"anyOf": [
+										{
+											"type": "null"
+										},
+										{
+											"type": "boolean"
+										},
+										{
+											"type": "number"
+										},
+										{
+											"type": "string"
+										},
+										{
+											"type": "array",
+											"items": {
+												"$ref": "Json"
+											}
+										},
+										{
+											"type": "object",
+											"patternProperties": {
+												"^.*$": {
+													"$ref": "Json"
+												}
+											}
+										}
+									],
+									"$id": "Json"
+								}
+							},
+							"$ref": "Json"
+						}
+					},
+					"phase": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"startedAt": {
+						"type": "string"
+					},
+					"end": {
+						"anyOf": [
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at",
+									"result"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "done"
+									},
+									"at": {
+										"type": "string"
+									},
+									"result": {
+										"$defs": {
+											"Json": {
+												"anyOf": [
+													{
+														"type": "null"
+													},
+													{
+														"type": "boolean"
+													},
+													{
+														"type": "number"
+													},
+													{
+														"type": "string"
+													},
+													{
+														"type": "array",
+														"items": {
+															"$ref": "Json"
+														}
+													},
+													{
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {
+																"$ref": "Json"
+															}
+														}
+													}
+												],
+												"$id": "Json"
+											}
+										},
+										"$ref": "Json"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at",
+									"error"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "failed"
+									},
+									"at": {
+										"type": "string"
+									},
+									"error": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"required": [
+									"kind",
+									"at"
+								],
+								"properties": {
+									"kind": {
+										"type": "string",
+										"const": "cancelled"
+									},
+									"at": {
+										"type": "string"
+									}
+								},
+								"additionalProperties": false
+							}
+						]
+					},
+					"task": {
+						"type": "number"
+					}
+				},
+				"additionalProperties": false
+			}
+		]
+	},
+	"PROGRESS": {
+		"type": "object",
+		"required": [
+			"events"
+		],
+		"properties": {
+			"events": {
+				"type": "array",
+				"items": {}
+			}
+		}
+	},
+	"PROGRESS_EVENT": {
+		"anyOf": [
+			{
+				"type": "object",
+				"required": [
+					"kind",
+					"run",
+					"parent",
+					"text"
+				],
+				"properties": {
+					"kind": {
+						"anyOf": [
+							{
+								"type": "string",
+								"const": "phase"
+							},
+							{
+								"type": "string",
+								"const": "log"
+							}
+						]
+					},
+					"run": {
+						"type": "string"
+					},
+					"parent": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"text": {
+						"type": "string"
+					},
+					"at": {
+						"type": "number"
+					},
+					"continues": {
+						"type": "boolean"
+					}
+				}
+			},
+			{
+				"type": "object",
+				"required": [
+					"kind",
+					"run",
+					"failed"
+				],
+				"properties": {
+					"kind": {
+						"type": "string",
+						"const": "end"
+					},
+					"run": {
+						"type": "string"
+					},
+					"failed": {
+						"type": "boolean"
+					},
+					"at": {
+						"type": "number"
+					}
+				},
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"required": [
+					"kind",
+					"run",
+					"failed",
+					"aborted"
+				],
+				"properties": {
+					"kind": {
+						"type": "string",
+						"const": "end"
+					},
+					"run": {
+						"type": "string"
+					},
+					"failed": {
+						"type": "boolean",
+						"const": false
+					},
+					"aborted": {
+						"type": "boolean",
+						"const": true
+					},
+					"at": {
+						"type": "number"
+					}
+				},
+				"additionalProperties": false
+			},
+			{
+				"type": "object",
+				"required": [
+					"kind",
+					"run"
+				],
+				"properties": {
+					"kind": {
+						"type": "string",
+						"const": "start"
+					},
+					"run": {
+						"type": "string"
+					},
+					"parent": {
+						"type": "string"
+					}
+				}
+			},
+			{
+				"type": "object",
+				"required": [
+					"kind",
+					"run",
+					"text"
+				],
+				"properties": {
+					"kind": {
+						"type": "string",
+						"const": "title"
+					},
+					"run": {
+						"type": "string"
+					},
+					"text": {
+						"type": "string"
+					}
+				}
+			}
+		]
+	},
+	"RESULT": {
+		"anyOf": [
+			{
+				"type": "object",
+				"properties": {
+					"status": {
+						"type": "string"
+					},
+					"report": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"subject": {
+						"type": "string"
+					},
+					"score": {
+						"type": "number"
+					},
+					"runId": {
+						"type": "string"
+					},
+					"change": {
+						"type": "object",
+						"required": [
+							"repository",
+							"branch"
+						],
+						"properties": {
+							"repository": {
+								"type": "string"
+							},
+							"branch": {
+								"type": "string"
+							}
+						}
+					},
+					"question": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": {
+					"$defs": {
+						"Json": {
+							"anyOf": [
+								{
+									"type": "null"
+								},
+								{
+									"type": "boolean"
+								},
+								{
+									"type": "number"
+								},
+								{
+									"type": "string"
+								},
+								{
+									"type": "array",
+									"items": {
+										"$ref": "Json"
+									}
+								},
+								{
+									"type": "object",
+									"patternProperties": {
+										"^.*$": {
+											"$ref": "Json"
+										}
+									}
+								}
+							],
+							"$id": "Json"
+						}
+					},
+					"$ref": "Json"
+				}
+			},
+			{
+				"type": "null"
+			},
+			{
+				"type": "boolean"
+			},
+			{
+				"type": "number"
+			},
+			{
+				"type": "string"
+			},
+			{
+				"type": "array",
+				"items": {
+					"$defs": {
+						"Json": {
+							"anyOf": [
+								{
+									"type": "null"
+								},
+								{
+									"type": "boolean"
+								},
+								{
+									"type": "number"
+								},
+								{
+									"type": "string"
+								},
+								{
+									"type": "array",
+									"items": {
+										"$ref": "Json"
+									}
+								},
+								{
+									"type": "object",
+									"patternProperties": {
+										"^.*$": {
+											"$ref": "Json"
+										}
+									}
+								}
+							],
+							"$id": "Json"
+						}
+					},
+					"$ref": "Json"
+				}
+			}
+		]
+	},
+	"WAITING": {
+		"type": "object",
+		"required": [
+			"status",
+			"question",
+			"report"
+		],
+		"properties": {
+			"status": {
+				"type": "string",
+				"const": "waiting"
+			},
+			"question": {
+				"type": "string"
+			},
+			"report": {
+				"type": "array",
+				"items": {
+					"type": "string"
+				}
+			}
+		}
+	},
+	"SHELL_OUTPUT": {
+		"type": "object",
+		"required": [
+			"code",
+			"stdout",
+			"stderr"
+		],
+		"properties": {
+			"code": {
+				"type": "number"
+			},
+			"stdout": {
+				"type": "string"
+			},
+			"stderr": {
+				"type": "string"
+			}
+		},
+		"additionalProperties": false
+	},
+	"ACTION": {
+		"type": "object",
+		"required": [
+			"action"
+		],
+		"properties": {
+			"action": {
+				"type": "string"
+			}
+		}
+	},
+	"MARKED": {
+		"type": "object",
+		"required": [
+			"branch",
+			"repository",
+			"swept"
+		],
+		"properties": {
+			"branch": {
+				"type": "string"
+			},
+			"repository": {
+				"type": "string"
+			},
+			"path": {
+				"type": "string"
+			},
+			"swept": {
+				"anyOf": [
+					{
+						"type": "string",
+						"const": "landed"
+					},
+					{
+						"type": "string",
+						"const": "dropped"
+					}
+				]
+			}
+		}
+	},
+	"SWEPT": {
+		"anyOf": [
+			{
+				"type": "string",
+				"const": "landed"
+			},
+			{
+				"type": "string",
+				"const": "dropped"
+			}
+		]
+	},
+	"SHOWN_INPUT": {
+		"type": "object",
+		"required": [
+			"runId",
+			"name",
+			"args",
+			"meta"
+		],
+		"properties": {
+			"runId": {
+				"type": "string"
+			},
+			"name": {
+				"type": "string"
+			},
+			"args": {
+				"type": "object",
+				"patternProperties": {
+					"^.*$": {}
+				}
+			},
+			"meta": {
+				"type": "object",
+				"required": [
+					"args",
+					"exit"
+				],
+				"properties": {
+					"args": {
+						"type": "object",
+						"patternProperties": {
+							"^.*$": {
+								"type": "object",
+								"required": [
+									"type"
+								],
+								"properties": {
+									"type": {
+										"type": "string"
+									}
+								}
+							}
+						}
+					},
+					"exit": {
+						"type": "object",
+						"patternProperties": {
+							"^.*$": {
+								"type": "integer"
+							}
+						}
+					}
+				}
+			}
+		}
+	},
+	"META": {
+		"type": "object",
+		"required": [
+			"description",
+			"args",
+			"placement",
+			"exit"
+		],
+		"properties": {
+			"description": {
+				"type": "string"
+			},
+			"args": {
+				"type": "object",
+				"patternProperties": {
+					"^.*$": {
+						"type": "object",
+						"required": [
+							"type"
+						],
+						"properties": {
+							"type": {
+								"anyOf": [
+									{
+										"type": "string",
+										"const": "string"
+									},
+									{
+										"type": "string",
+										"const": "number"
+									},
+									{
+										"type": "string",
+										"const": "boolean"
+									},
+									{
+										"type": "string",
+										"const": "text"
+									}
+								]
+							},
+							"default": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "number"
+									},
+									{
+										"type": "boolean"
+									}
+								]
+							},
+							"required": {
+								"type": "boolean"
+							},
+							"positional": {
+								"type": "boolean"
+							},
+							"label": {
+								"type": "string"
+							}
+						},
+						"additionalProperties": false
+					}
+				}
+			},
+			"placement": {
+				"anyOf": [
+					{
+						"type": "string",
+						"const": "here"
+					},
+					{
+						"type": "string",
+						"const": "repo"
+					},
+					{
+						"type": "string",
+						"const": "worktree"
+					}
+				]
+			},
+			"exit": {
+				"type": "object",
+				"patternProperties": {
+					"^.*$": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 255
+					}
+				}
+			}
+		},
+		"additionalProperties": false
+	},
+	"ROLE": {
+		"type": "object",
+		"properties": {
+			"model": {
+				"type": "object",
+				"required": [
+					"provider",
+					"modelId"
+				],
+				"properties": {
+					"provider": {
+						"type": "string"
+					},
+					"modelId": {
+						"type": "string"
+					}
+				}
+			},
+			"thinking": {
+				"type": "string"
+			}
+		}
+	},
+	"RUN_INPUT": {
+		"type": "object",
+		"required": [
+			"name",
+			"runId"
+		],
+		"properties": {
+			"name": {
+				"type": "string"
+			},
+			"runId": {
+				"type": "string"
+			},
+			"root": {
+				"type": "string"
+			},
+			"worktree": {
+				"type": "object",
+				"required": [
+					"branch"
+				],
+				"properties": {
+					"branch": {
+						"type": "string"
+					}
+				}
+			}
+		}
+	},
+	"SAVED": {
+		"type": "object",
+		"required": [
+			"runId",
+			"name",
+			"cwd",
+			"args",
+			"bundle"
+		],
+		"properties": {
+			"runId": {
+				"type": "string"
+			},
+			"name": {
+				"type": "string"
+			},
+			"cwd": {
+				"type": "string"
+			},
+			"args": {
+				"type": "object",
+				"properties": {
+					"item": {}
+				}
+			},
+			"bundle": {
+				"type": "object",
+				"required": [
+					"prompts",
+					"agents"
+				],
+				"properties": {
+					"prompts": {
+						"type": "object",
+						"patternProperties": {
+							"^.*$": {
+								"type": "string"
+							}
+						}
+					},
+					"after": {
+						"type": "object",
+						"patternProperties": {
+							"^.*$": {
+								"type": "string"
+							}
+						}
+					},
+					"agents": {
+						"type": "object",
+						"patternProperties": {
+							"^.*$": {
+								"type": "object",
+								"properties": {
+									"model": {
+										"type": "object",
+										"required": [
+											"provider",
+											"modelId"
+										],
+										"properties": {
+											"provider": {
+												"type": "string"
+											},
+											"modelId": {
+												"type": "string"
+											}
+										}
+									},
+									"thinking": {
+										"type": "string"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"worktree": {
+				"type": "object",
+				"required": [
+					"repository",
+					"start"
+				],
+				"properties": {
+					"repository": {
+						"type": "string"
+					},
+					"start": {
+						"type": "string"
+					}
+				}
+			},
+			"labels": {
+				"type": "array",
+				"items": {
+					"type": "string"
+				}
+			}
+		}
+	},
+	"RUN_ID": {
+		"type": "object",
+		"required": [
+			"runId"
+		],
+		"properties": {
+			"runId": {
+				"type": "string"
+			}
+		}
+	},
+	"NAMED": {
+		"type": "object",
+		"required": [
+			"name"
+		],
+		"properties": {
+			"name": {
+				"type": "string"
+			}
+		}
+	},
+	"WORKTREE": {
+		"type": "object",
+		"required": [
+			"worktree"
+		],
+		"properties": {
+			"worktree": {
+				"type": "object",
+				"required": [
+					"repository",
+					"start",
+					"branch",
+					"path"
+				],
+				"properties": {
+					"repository": {
+						"type": "string"
+					},
+					"start": {
+						"type": "string"
+					},
+					"branch": {
+						"type": "string"
+					},
+					"path": {
+						"type": "string"
+					},
+					"renames": {
+						"type": "boolean",
+						"const": true
+					}
+				}
+			}
+		}
+	}
+}

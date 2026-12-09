@@ -198,7 +198,7 @@ export function taskOf(tasks: readonly RunTask[]): RunTask | undefined {
 }
 
 /** The fields of a saved input that a past run gives; an input without them is not a past run. */
-const SAVED = Type.Object({
+export const SAVED = Type.Object({
 	runId: Type.String(),
 	name: Type.String(),
 	cwd: Type.String(),
@@ -214,7 +214,7 @@ const SAVED = Type.Object({
 
 type Saved = Static<typeof SAVED>;
 
-const RUN_ID = Type.Object({ runId: Type.String() });
+export const RUN_ID = Type.Object({ runId: Type.String() });
 
 /** All the items of the pages that `page` reads, from the first cursor to the last. */
 export async function allPages<T>(page: (cursor: Cursor | undefined) => Promise<Page<T, Cursor>>): Promise<T[]> {

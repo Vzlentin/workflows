@@ -495,7 +495,7 @@ export type Labels = {
 };
 
 /** A `harness` request with a string `action`. */
-const ACTION = Type.Object({ action: Type.String() });
+export const ACTION = Type.Object({ action: Type.String() });
 
 /**
  * The label of each kind of call: the role name and conversation of a session, the role name of the session for an

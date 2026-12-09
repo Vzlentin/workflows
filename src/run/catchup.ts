@@ -17,12 +17,12 @@ import { type Host, TASK } from "./version.ts";
 const context = BACKGROUND_CONTEXT;
 
 /** What the agent has seen: the highest started task ID, and the workflows runs that were not terminal, by task ID. */
-const SEEN = Type.Object({ lastTaskId: Type.Integer(), pending: Type.Array(Type.Integer()) });
+export const SEEN = Type.Object({ lastTaskId: Type.Integer(), pending: Type.Array(Type.Integer()) });
 
 type Seen = Static<typeof SEEN>;
 
 /** The fields of a run input that the catch-up reads. It also takes the inputs of earlier versions. */
-const RUN_INPUT = Type.Object({
+export const RUN_INPUT = Type.Object({
 	name: Type.String(),
 	runId: Type.String(),
 	root: Type.Optional(Type.String()),

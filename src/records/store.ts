@@ -190,14 +190,14 @@ export async function reading<T>(path: string, fallback: T, read: (opened: Opene
 	}
 }
 
-const NAMED = Type.Object({ name: Type.String() });
+export const NAMED = Type.Object({ name: Type.String() });
 
 /** The workflow name in the input of a workflow task of any version, as the input schema of this version reads it. */
 export function inputName(input: JsonValue): string | undefined {
 	return Value.Check(NAMED, input) ? input.name : undefined;
 }
 
-const WORKTREE = Type.Object({
+export const WORKTREE = Type.Object({
 	worktree: Type.Object({
 		repository: Type.String(),
 		start: Type.String(),
@@ -376,7 +376,7 @@ async function sessionDocument<T extends JsonObject>(
 	return stored.value as T;
 }
 
-const PROGRESS = Type.Object({ events: Type.Array(Type.Unknown()) });
+export const PROGRESS = Type.Object({ events: Type.Array(Type.Unknown()) });
 
 /** The progress events of the root run `id`, without an event that is not valid. */
 export async function progressEvents(store: Store, id: string): Promise<readonly ProgressEvent[]> {

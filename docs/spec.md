@@ -2293,6 +2293,40 @@ error result of the command's usage error, before a run exists. It sets `HARNESS
   <depth> cannot use workflow: the sessions of a run would be deeper than the depth limit <limit>`, and no command
   starts.
 
+### Schemas across versions
+
+A command and a host entry of different versions of workflows talk to each other, and a version reads what another
+version saved. The JSON schemas of these contracts only add. A change can add an optional field, a reply field or a
+request type. It must not remove, rename or narrow a field or a type, and it must not make a field required or a
+required field optional.
+
+`test/contract-schema.test.ts` compares these schemas with the snapshot `test/fixtures/contract-schemas.json`, and a
+change that breaks the rule fails with its path, such as `RECEIVED_REQUEST/properties/caller: removed`:
+
+- `RECEIVED_REQUEST` and `RECEIVED_REPLY` (`run/received.ts`): a command and a host entry of different versions.
+- `SEEN` and `CATCH_UP` (`run/catchup.ts`): the host saves `seen` and gives it back to the hook, and `data` is the
+  reply of the hook.
+- `PARAMETERS` and `OUTCOME` (`tool.ts`): conversations save the calls and results of the `workflow` tool.
+- `CALL_RECORD` (`run/calls.ts`), `PROGRESS` (`records/store.ts`) and `PROGRESS_EVENT` (`run/progress.ts`): saved
+  documents that a command of another version reads.
+- `RESULT` (`run/result.ts`) and `WAITING` (`tool.ts`): the result of a script, and the saved result of a run that
+  waits for an answer.
+- `SHELL_OUTPUT` (`run/calls.ts`) and `ACTION` (`records/tree.ts`): the saved result of an `sh` or `ok` call, and the
+  saved args of a `harness` call, that the log and the tree of a run of any version read.
+- `MARKED` (`cli/commands/sweep.ts`) and `SWEPT` (`records/run.ts`): the sweep marker and the `swept` file in a run
+  directory, which a later sweep and the list read.
+- `SHOWN_INPUT` (`run/result.ts`), `META` (`workflow/meta.ts`) and `ROLE` (`workflow/roles.ts`): the saved start
+  input fields that the title, the report and `show` read.
+- `RUN_INPUT` (`run/catchup.ts`), `SAVED` and `RUN_ID` (`run/past.ts`), `NAMED` and `WORKTREE` (`records/store.ts`):
+  the saved start input fields that the catch-up, the past runs, the run lookup, the workflow name and the worktree
+  read from a run of any version.
+
+The contracts that are TypeScript types only are not in the snapshot: `ScriptInput`, `Checkpoint`, `RunBundle`,
+`Worktree`, `OpenedSession` and the end wrapper of a task. These readers are not in the snapshot either: the progress
+line of `tool.ts`, which the `workflows` command of the same package writes; the `--json` output of the commands, which
+the same version reads; and the harness entry replies of `cli/repository.ts`, which harness owns. To update the snapshot after a change that only adds, run
+`WORKFLOWS_UPDATE_SCHEMAS=1 npx vp test test/contract-schema.test.ts`.
+
 ## Pi
 
 The `pi/` folder is the Pi package `@vzlentin/pi-workflows`, the Pi extension that gives Pi the `workflow` tool and

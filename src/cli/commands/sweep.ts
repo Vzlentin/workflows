@@ -33,7 +33,7 @@ const UNSTARTED_GRACE_MS = 60 * 60 * 1000;
  * What a marker holds: a branch, its repository, the path of the worktree that had the branch when there was one, and
  * the word of its sweep.
  */
-const MARKED = Type.Object({
+export const MARKED = Type.Object({
 	branch: Type.String(),
 	repository: Type.String(),
 	path: Type.Optional(Type.String()),
