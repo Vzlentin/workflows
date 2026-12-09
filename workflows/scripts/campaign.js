@@ -1,10 +1,10 @@
 // The split and the parts of `workflows campaign`, in its worktree. The split schema and the results call a part an
-// `item`. Each part ships through ship.js as one commit on top of the part before it. A part that ships with a judge
-// score of 0 gets one fix round, fix.js: an implement turn on the judge's findings, and a new judge. A failed judge
-// fails the campaign. A part still at 0 is one squashed commit, and the user answers keep, one more fix round on their
-// words, reset or stop. A failed or reset part gets a rundown and a question, and the answer goes back to the split.
-// When every part shipped, judge.js judges the change of the whole campaign against the goal, which no part's judge
-// sees. A campaign judge of 0 gets one thermoloop.js on the change of the whole campaign, from its start commit, and
+// `item`. Each part ships through ship.js as one commit on top of the part before it. A part that the judge rejects
+// gets one fix round, fix.js: an implement turn on the judge's findings, and a new judge. A failed judge fails the
+// campaign. A part still rejected is one squashed commit, and the user answers keep, one more fix round on their words,
+// reset or stop. A failed or reset part gets a rundown and a question, and the answer goes back to the split. When
+// every part shipped, judge.js judges the change of the whole campaign against the goal, which no part's judge sees. A
+// rejected campaign judge gets one thermoloop.js on the change of the whole campaign, from its start commit, and
 // judge.js judges it again: the second judge gives the status. The engine renames the branch from `subject` of the
 // result, and sets its `change`.
 // Each part is a todo of the run, not an item of the board: `open` after its split, `doing` from its part step, `done`
@@ -22,7 +22,7 @@ export const meta = {
 		{ kind: "agent", role: "planner", label: "split" },
 		{ kind: "loop", label: "each part: ship", steps: [{ kind: "run", workflow: "ship", label: "ship" }] },
 		{ kind: "run", workflow: "judge", label: "judge" },
-		{ kind: "run", workflow: "thermoloop", label: "at 0: thermoloop" },
+		{ kind: "run", workflow: "thermoloop", label: "if rejected: thermoloop" },
 		{ kind: "run", workflow: "judge", label: "judge again" },
 	],
 }
@@ -86,7 +86,7 @@ async function split(inputs) {
 const FIX_FAILED = {
 	failed: (fixed) => `the fix round failed: ${fixed.error}`,
 	blocked: () => "the fix round left no change",
-	rejected: () => "still 0 after one fix round",
+	rejected: () => "still rejected after one fix round",
 }
 
 // The last shipped commit: the head of the last shipped item, or the start commit when no item shipped.
@@ -131,9 +131,9 @@ async function assertResettable(start) {
 	)
 }
 
-// The question about an item that shipped and is still at 0, or whose judge failed: `status`, the commit, the latest
-// findings and the answers.
-function stillZero(n, status, shipped, findings) {
+// The question about an item that shipped and is still rejected, or whose judge failed: `status`, the commit, the
+// latest findings and the answers.
+function stillRejected(n, status, shipped, findings) {
 	const listed = findings.length === 0 ? [] : [["Findings:", ...findings.map((finding) => `- ${finding}`)].join("\n")]
 
 	return [
@@ -145,9 +145,9 @@ function stillZero(n, status, shipped, findings) {
 	].join("\n\n")
 }
 
-// The answer to `stillZero`: `{ answer }`, one of `keep`, `reset` or `stop`, or `{ answer: "fix", words }`. An
+// The answer to `stillRejected`: `{ answer }`, one of `keep`, `reset` or `stop`, or `{ answer: "fix", words }`. An
 // unknown answer asks again.
-async function askStillZero(question) {
+async function askStillRejected(question) {
 	let text = question
 
 	for (;;) {
@@ -167,13 +167,13 @@ async function askStillZero(question) {
 // The outcome of an item's ship: `shipped`, the `done` entry of an item that shipped, without its `item`, `stopped`,
 // the result of an item at which the user stopped the campaign, or `failure`, the rundown inputs of an item that the
 // campaign resets: `status`, `reply`, `findings` and an optional `summary` block of the question. The entry is
-// `{ result }`, or `{ result, kept: true, findings }` when the user kept the item at 0, with the findings of its
-// question. An item that shipped with a judge score of 0 and findings gets one fix round, the child run fix.js, which
-// squashes the item again with a new commit message and judges it again. After a fix round, the result of the item is
-// the item's result with the head, subject and judge fields of the fix round. With a score above 0 the item ships. An
-// item at 0 with no findings, or that the fix round left at 0, is one squashed commit, so the user answers keep, fix:
-// <words> for one more fix round, reset or stop. A fix round that fails, leaves no change or ends with an unknown
-// status is a failure.
+// `{ result }`, or `{ result, kept: true, findings }` when the user kept the rejected item, with the findings of its
+// question. An item that shipped, and that the judge rejected with findings, gets one fix round, the child run fix.js,
+// which squashes the item again with a new commit message and judges it again. After a fix round, the result of the
+// item is the item's result with the head, subject and judge fields of the fix round. When the judge accepts it, the
+// item ships. A rejected item with no findings, or that the fix round left rejected, is one squashed commit, so the
+// user answers keep, fix: <words> for one more fix round, reset or stop. A fix round that fails, leaves no change or
+// ends with an unknown status is a failure.
 async function settle(n, item, start, result) {
 	if (result.status === "shipped") return { shipped: { result } }
 
@@ -192,7 +192,7 @@ async function settle(n, item, start, result) {
 	// The findings of the next fix round, or undefined when the user answers next.
 	let pending
 
-	if (findings.length === 0) status = "shipped with judge score 0"
+	if (findings.length === 0) status = "shipped, judge rejected"
 	else pending = findings
 
 	for (;;) {
@@ -219,7 +219,7 @@ async function settle(n, item, start, result) {
 				: `the fix round ended with the unknown status ${fixed.status}`
 
 			const latest = fixed.status === "rejected" ? fixed.shipped.findings : []
-			status = `shipped with judge score 0, ${outcome}`
+			status = `shipped, judge rejected, ${outcome}`
 			reply = fixed.reply ?? reply
 			findings = latest.length > 0 ? latest : findings
 			summary = [`Fix round: ${outcome}`, ...latest.map((finding) => `- ${finding}`)].join("\n")
@@ -229,7 +229,7 @@ async function settle(n, item, start, result) {
 			}
 		}
 
-		const answered = await askStillZero(stillZero(n, status, current, findings))
+		const answered = await askStillRejected(stillRejected(n, status, current, findings))
 
 		switch (answered.answer) {
 			case "keep":
@@ -258,7 +258,7 @@ function stoppedAt(n, item, result, rundown) {
 	return { status: "stopped", items, rundown, report: [line, rundown] }
 }
 
-// A first judge of 0 gets one thermoloop on the change of the whole campaign, and a second judge. The thermoloop
+// A first rejected judge gets one thermoloop on the change of the whole campaign, and a second judge. The thermoloop
 // commits its rounds on the campaign branch, and leaves its round patches in its own run directory. A blocked or
 // stopped thermoloop still gets the second judge.
 async function judgeAgain(firstJudge) {
@@ -295,7 +295,7 @@ for (let n = 1; queue.length > 0; n++) {
 		continue
 	}
 
-	// A stop at the question about an item still at 0 keeps its commit, and has no rundown.
+	// A stop at the question about an item still rejected keeps its commit, and has no rundown.
 	if (outcome.stopped !== undefined) {
 		await todo.set(id, "dropped")
 		stopped = stoppedAt(n, item, outcome.stopped)
@@ -368,15 +368,14 @@ const { judge, head, lines } =
 
 const { status: verdict, score, findings } = judge
 
-// The last judge decides the status: `done` when it judged above 0, else its own `rejected`.
+// The last judge decides the status: `done` when it judged the change, else its own `rejected`.
 const status = verdict === "judged" ? "done" : verdict
 const report = [`${status} ${name} in ${count(done.length)}, judge ${score.toFixed(2)}, ${head}`, ...lines]
 
 // A divergence of `none` or an empty one adds nothing to the item line.
-const divergedOf = (divergence) =>
-	divergence === undefined || divergence === "" || divergence === "none" ? "" : `, divergence ${divergence}`
+const divergedOf = (divergence) => (diverged(divergence) ? `, divergence ${divergence}` : "")
 
-// A kept item is still at 0: the findings of its question follow its item line.
+// A kept item is still rejected: the findings of its question follow its item line.
 for (const entry of done) {
 	const { result } = entry
 	report.push(`  ${result.head} ${result.subject}, judge ${result.score.toFixed(2)}${divergedOf(result.divergence)}`)

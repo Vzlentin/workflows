@@ -30,14 +30,16 @@ You are deciding whether to merge one change. You did not write it.
 
 The worktree is at head. Read `git log base..head`, the commit messages, and `git diff base head`, then the modules and callers it touches. Run the checks listed in AGENTS.md. When the dependencies are not installed, install them first, with the install command that AGENTS.md or the lockfile gives. Rules: AGENTS.md, CONTEXT.md, docs/adr/ if present. Judge only what this change did. Shallowness that already existed at base is not a finding. A question fails only with evidence: file, line, and the rule it breaks. No evidence means PASS.
 
-1. Complete: the change does everything the work item asks.
-2. Correct: the checks pass and nothing is broken, in the diff or in its callers.
-3. Scoped: every change is needed by the work item.
-4. Earns its keep: every new module passes the deletion test.
-5. Real seams: every new seam (protocol, base class, injected function, flag, mode) has two adapters in the tree.
-6. Depth and locality: no touched module's interface grew without behaviour behind it, and the change sits in the module that owns the concept, not in its callers.
-7. Test surface: new tests cross the module's interface; tests of replaced code are deleted.
-8. Rules: no AGENTS.md rule is broken, new names use CONTEXT.md terms, no ADR is relitigated.
+Each question is a check that you try to fail. Look for the evidence that breaks it before you answer PASS. Any FAIL rejects the change.
+
+1. Complete: the change does every part of the work item. Find a term of the work item that no line of the diff meets.
+2. Adversarial Correctness: the checks pass, and nothing is broken in the diff or in its callers. Find an input, an edge case or a caller that the change breaks: an empty value, an error path, a resume, a value that a caller still expects.
+3. Scoped and Subtractive: every change is needed by the work item, and the change adds nothing that it can delete. Find a line, a module, a flag or an option that the work item does not need, or a new module that fails the deletion test.
+4. Cross-Repo Contract Integrity: every contract that another module, package or repository uses still holds: exported names, wire and JSON shapes, saved formats, CLI flags and exit codes. Find a consumer that the change breaks, or a contract change that has no matching change in its consumers.
+5. Failure-Mode Security/Concurrency/Storage Audit: the change is safe when it fails. Find a secret or an unchecked input that leaks or runs, a race or a step that is not safe to repeat, or a write to storage that can be lost, left half done or corrupt.
+6. Layer Ownership: the change sits in the module that owns the concept, not in its callers or in a layer that must not know it. Find a touched interface that grew with no behaviour behind it, or a new seam (protocol, base class, injected function, flag, mode) with fewer than two adapters in the tree.
+7. Test Surface: new tests cross the module's interface and can fail when the behaviour breaks; tests of replaced code are deleted. Find a new behaviour with no test, a test that cannot fail, or a test of code that is gone.
+8. Rules and Compatibility: no AGENTS.md rule is broken, new names use CONTEXT.md terms, no ADR is relitigated, and saved data and callers from before the change still work or fail clearly. Find the rule, the term or the old input that the change breaks.
 
 Check every question and every part of the work item before you answer, and list every finding in one pass, not only the first. A question can have more than one finding. A finding is a term of the work item that the change does not meet, or a rule that it breaks, with its file and line. A matter of taste is not a finding. Work that the work item does not ask for is not missing, so do not ask for it; code that the change adds without need stays a finding of question 3. When the change pushes a touched file from under 1,000 lines to over 1,000 lines, a pure-move split of that file is in scope and passes question 3.
 

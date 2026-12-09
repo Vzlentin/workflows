@@ -564,6 +564,12 @@ export type Verdict = {
 };
 
 export const PASSING_JUDGE: Verdict = {
+	answers: ["PASS", "PASS", "PASS", "PASS", "PASS", "PASS", "PASS", "PASS"],
+	findings: [],
+};
+
+// A verdict with one FAIL, on question 4, and its finding: the judge rejects the change.
+export const REJECTING_JUDGE: Verdict = {
 	answers: ["PASS", "PASS", "PASS", "FAIL", "PASS", "PASS", "PASS", "PASS"],
 	findings: ["4 FAIL README.md:3 adds a line the work item does not need"],
 };

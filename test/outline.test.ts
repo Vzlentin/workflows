@@ -40,7 +40,7 @@ const OUTLINES = {
 		agent("planner", "split"),
 		loop("each part: ship", [run("ship", "ship")]),
 		run("judge", "judge"),
-		run("thermoloop", "at 0: thermoloop"),
+		run("thermoloop", "if rejected: thermoloop"),
 		run("judge", "judge again"),
 	],
 	thermoloop: [loop("review ─ fix, in rounds", [agent("reviewer", "review"), run("implement", "fix")])],
@@ -60,7 +60,7 @@ const OUTLINES = {
 
 /** The lines of `workflows outline` for the package scripts. */
 const PACKAGE_LINES = [
-	"campaign    split ─ each part: ship ─ judge ─ at 0: thermoloop ─ judge again",
+	"campaign    split ─ each part: ship ─ judge ─ if rejected: thermoloop ─ judge again",
 	"fix         fix ─ judge",
 	"implement   implement",
 	"judge       judge",

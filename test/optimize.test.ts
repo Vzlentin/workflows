@@ -10,6 +10,7 @@ import {
 	git,
 	inputsOf,
 	LESSON,
+	PASSING_JUDGE,
 	lessoned,
 	lessonLine,
 	overlayOf,
@@ -113,7 +114,9 @@ describe("workflows optimize", () => {
 	it("keeps saved baselines, ships an INV overlay, and promotes it on 3 blind wins of 4", async () => {
 		const saved = [];
 
-		for (const n of [1, 2, 3, 4]) saved.push(await ship(`Fix the README typo ${n}`));
+		const judge = { ...PASSING_JUDGE, divergence: "The README also thanks the team." };
+
+		for (const n of [1, 2, 3, 4]) saved.push(await ship(`Fix the README typo ${n}`, [], { edits: [FIXED], judge }));
 		expect(saved.map((run) => run.code)).toEqual([0, 0, 0, 0]);
 
 		const branches = git(repo, "branch", "--format=%(refname:short)");
@@ -190,7 +193,7 @@ describe("workflows optimize", () => {
 
 		for (const { runId } of saved) expect(inv).toContain(runId);
 		expect(inv).toContain("Implement 1: README.md had wrold.");
-		expect(inv).toContain("4 FAIL README.md:3 adds a line the work item does not need");
+		expect(inv).toContain("The README also thanks the team.");
 		const selects = first.model.calls.filter((call) => call.kind === "select");
 		expect(selects).toHaveLength(4);
 

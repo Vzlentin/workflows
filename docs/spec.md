@@ -21,7 +21,7 @@ the top of the script declares its arguments. See [Workflow scripts](#workflow-s
 `meta`, then runs in the worktree the child runs `workflows/scripts/rpi.js` and `workflows/scripts/thermoloop.js`, the commit
 message turn and the squash, and the child run `workflows/scripts/judge.js` on the squashed commit. `campaign` does the same, runs
 `workflows/scripts/ship.js` once for each work item, and `workflows/scripts/judge.js` once on the change of all the items.
-When that judge gives 0, `campaign` runs `workflows/scripts/thermoloop.js` once on that change, and `judge.js` again.
+When that judge rejects the change, `campaign` runs `workflows/scripts/thermoloop.js` once on that change, and `judge.js` again.
 `workflows/scripts/optimize.js` runs `workflows/scripts/ship.js` once for the candidate on each work item, and again
 for a baseline that cannot be kept.
 
@@ -177,7 +177,7 @@ judges the squashed commit and its message: see [Judge](#judge). If the judge fa
 `respond`, the child run fails, so the run fails as [Resume](#resume) says, and keeps the squashed commit. A resume
 judges the commit again.
 
-The status of the run follows the judge: `shipped` when the score is above 0, and `rejected` when it is 0. The command
+The status of the run follows the judge: `shipped` when the judge status is `judged`, and `rejected` when it is `rejected`. The command
 prints `<status> <subject> in <n> rounds, judge <score>, <commit>`, then
 the line `commit message failed on ...` when the message turn failed, then the line `branch <name>` of
 [Branch name](#branch-name). It exits 0 when `shipped`, and 1 when `rejected`, which keeps the squashed commit, the
@@ -258,7 +258,7 @@ as `#<k> <note>` lines, and `head`, the short commit, when implemented.
 workflows fix --start 1a2b3c4 item.md
 ```
 
-`workflows fix` is the fix round of a work item that a judge scored 0, in the current directory. It has no worktree of
+`workflows fix` is the fix round of a work item that a judge rejected, in the current directory. It has no worktree of
 its own. Its step is `fix`. `--start`, which it needs, is the commit that the change of the item starts from, and
 `--round`, default 1, is the round of the implementer's notes. A caller, as `campaign` is, also gives `findings`, the
 judge's findings as a list of lines, `message`, the commit message of the implement turn, and `memory`, the `ref` of a
@@ -274,7 +274,7 @@ The result is `{ "status": "judged", "shipped", "reply" }`, with `shipped` the r
 "subject", "score", "answers", "findings", "divergence" }`, `head` the short squashed commit and `subject` its subject.
 The command prints
 `judge <score>: <subject>`, one line `  <finding>` for each finding, and the line `commit message failed on ...` of
-[Ship](#ship) when the message turn failed, and exits 0. A score of 0 gives the status
+[Ship](#ship) when the message turn failed, and exits 0. A judge that rejects the commit gives the status
 `rejected` in place of `judged`, and exits 1. When the implement is blocked, because the item has no change from `--start`, or the
 round left the same tree and message as `HEAD` before it, the result is `{ "status": "blocked", "reply" }` and the command prints `blocked <subject>` and the reply. When a child
 run fails before the judge, the run does not fail: the result is `{ "status": "failed", "error" }`,
@@ -340,7 +340,7 @@ Each round reviews the change, and on FIX the reviewer's findings are implemente
 has the step `round <n>/<rounds>: review`, after `round <n>/<rounds>: implement` from round 2.
 `ship` gives the script `start`, the commit that the change starts from, and `item`, so the script does none of the
 steps above, and `plan` and `reply` from `rpi`: every review and fix round gets the plan, and the first review gets the reply. It also gives `memory`, the `ref` of its run memory.
-`campaign` gives `start`, `item` (the goal), `rounds` and `memory` after a campaign judge of 0. It gives no `patches`,
+`campaign` gives `start`, `item` (the goal), `rounds` and `memory` after a rejected campaign judge. It gives no `patches`,
 so the round patches go into the run directory of the thermoloop.
 
 The step `round <n>/<rounds>: implement` runs [implement](#implement) as a child run, with the plan that the
@@ -388,13 +388,14 @@ not committed, it logs `uncommitted changes are not judged` and adds that line a
 run, it also takes `overlay`: see [Child runs](#child-runs).
 
 The judge session reads the commit messages and the diff of the change, and answers through `respond`: eight PASS or
-FAIL answers, one line for each finding (a failed question can have several), and the divergence. If question 1
-(complete) or 2 (correct) fails, the score is 0. Otherwise the score is the fraction of questions 3 to 8 that pass. The
-step logs `judge <score>`. The command prints `judge <score>: <subject>`, then one line `  <finding>` for each finding,
-and exits 0. The result is `{ "status": "judged", "change", "score", "answers", "findings", "divergence" }`, with
+FAIL answers, one line for each finding (a failed question can have several), and the divergence. The score is the
+fraction of the eight questions that pass. The step logs `judge <score>`. The command prints `judge <score>: <subject>`,
+then one line `  <finding>` for each finding, then the line `  divergence <divergence>` when the divergence is not
+`none`, and exits 0 when all eight answers are PASS. The result is `{ "status": "judged", "change", "score", "answers", "findings", "divergence" }`, with
 `change` as in [Thermoloop](#thermoloop), and `divergence`
 the one line of the judge on how the change differs from its intent, or `none`, with its whitespace runs made one space.
-A score of 0 gives the status `rejected` in place of `judged`, and exits 1.
+Any FAIL answer gives the status `rejected` in place of `judged`, and exits 1. The divergence does not change the
+status.
 
 If the judge fails or does not answer through `respond`, the run fails with that error, as [Resume](#resume) says,
 and a resume asks the judge again.
@@ -447,7 +448,7 @@ harvest while it waits for an answer. Its result then has `lessons`, and its par
 
 The command prints `run <run-id>`, the step `split`, then the step `part <n>/<total>: <subject>` on stderr before the
 steps of each part, and the step `all <n> part(s)`, with the step `judge` of the campaign judge under it, when every
-part shipped. After a campaign judge of 0, the steps of the thermoloop and of the second judge follow under it.
+part shipped. After a rejected campaign judge, the steps of the thermoloop and of the second judge follow under it.
 `<total>` is the number of parts known when the part starts: the parts that ran before it, this part, and the parts of
 the split after it. The steps and log lines of the part's ship run are under the part step, indented by 2:
 
@@ -463,7 +464,7 @@ the split after it. The steps and log lines of the part's ship run are under the
     SHIP
   commit a1b2c3d fix: correct the README typo
   ✓ judge  19s
-    judge 0.83
+    judge 1.00
 ◉ part 2/2: Add a thanks line
   ✓ research  28s
   ◉ plan
@@ -485,22 +486,22 @@ terminal and in Pi they move under the part step when it comes.
   `, divergence <divergence>` at the end when the part's divergence is there, not empty and not `none`, then one line
   `  finding <finding>` for each finding of the campaign judge, then the lesson lines, then the line `branch <name>` of
   [Branch name](#branch-name), with the `subject` of the last split. The campaign judge gives the status: `done` and
-  exit 0 when its score is above 0, and `rejected` and exit 1 when it is 0. The commits and the branch stay in each
+  exit 0 when it judges the change, and `rejected` and exit 1 when it rejects it. The commits and the branch stay in each
   case. A campaign judge that fails fails the run, and a resume judges the campaign again.
-- When the campaign judge gives 0, the campaign runs the child run [`thermoloop`](#thermoloop) once on the same
+- When the campaign judge rejects the change, the campaign runs the child run [`thermoloop`](#thermoloop) once on the same
   change, with `start` at the start commit, the goal as `item`, `--rounds` and the run memory of the campaign. The
   first judge's findings do not go to the reviewer. Then it runs the child run `judge` again on the same change, also
   when the thermoloop is `blocked` or `stopped`. The second judge gives the status, the score and the findings of the
   report and the result, and the commit of the first line is the branch head after the thermoloop. The line
   `  first judge <score>, thermoloop <status> after <n> round(s)` follows the first line, with the score of the first
-  judge and the status and rounds of the thermoloop. When the first judge gives above 0, no thermoloop runs.
+  judge and the status and rounds of the thermoloop. When the first judge judges the change, no thermoloop runs.
 
-- A part whose ship is `shipped` ships. A part whose ship is `rejected` (a judge score of 0) and whose judge gave
+- A part whose ship is `shipped` ships. A part whose ship is `rejected` (a judge with a FAIL answer) and whose judge gave
   findings gets one fix round: the child run
   [`fix`](#fix) with the part, `start` at the commit that the part started from, the judge's findings, `round` at
   the rounds of the part plus 1, the message `fix: judge findings of part <n>` and the run memory of the part. `fix`
   squashes the change of the part again into one commit with a new commit message, and logs
-  `commit <commit> <commit subject>`. When `fix` is `judged`, with a score above 0, the part ships: its result is the
+  `commit <commit> <commit subject>`. When `fix` is `judged`, with eight PASS answers, the part ships: its result is the
   ship result with the status `shipped` and the judge fields of the ship result replaced by the `head`, `subject`,
   `score`, `answers`, `findings` and `divergence` of `fix`. The step `fix` comes
   under the part step, and its log line and its `judge` step under it:
@@ -510,21 +511,21 @@ terminal and in Pi they move under the part step when it comes.
     ...
     commit a1b2c3d fix: correct the README typo
     ✓ judge  19s
-      judge 0.00
+      judge 0.88
     ✓ fix  1m20s
       +1 -1 in 1 file
       commit b2c3d4e fix: correct the README typo
       ✓ judge  18s
-        judge 0.83
+        judge 1.00
   ```
 
   Otherwise the fix round ends with an outcome: `the fix round failed: <error>` when `fix` is `failed`, `the fix
-  round left no change` when it is `blocked`, `still 0
-  after one fix round` when it is `rejected`, a score of 0 again, and `the fix round ended with the unknown status <status>` for any
-  other status. After a score of 0 again, the run asks as below; after any other outcome the part fails
+  round left no change` when it is `blocked`, `still rejected
+  after one fix round` when it is `rejected` again, and `the fix round ended with the unknown status <status>` for any
+  other status. After a second rejection, the run asks as below; after any other outcome the part fails
   as below. A judge that fails in the fix round fails `fix`, so the campaign fails, and a resume judges the part again.
 - When a part's ship is `rejected` with no findings, or its fix round ends
-  with a score of 0 again, the part is one squashed commit, and the run asks the question of
+  rejected again, the part is one squashed commit, and the run asks the question of
   [Input](#input), with no reset, no patch and no rundown:
 
   ```text
@@ -542,8 +543,8 @@ terminal and in Pi they move under the part step when it comes.
   - `keep` ships the part as it is: its entry in `items` gets `"kept": true` and `findings`, the findings of the
     question, and its part line in the `done` report is followed by one line `    finding <finding>` for each of them.
   - `fix: <words>`, with words that are not empty, runs one more fix round as above, with the words as its one finding
-    and `round` one more than the fix round before it. A score above 0 ships the part, a score of 0
-    again asks again, and any other outcome fails the part as below.
+    and `round` one more than the fix round before it. A judged change ships the part, a rejected one
+    asks again, and any other outcome fails the part as below.
   - `reset` fails the part as below.
   - `stop` prints `stopped <subject> at part <n>: <worktree>`, then the lesson lines, and exits 1.
     The commit of the part and the branch stay, and the result has no `rundown`.
@@ -556,7 +557,7 @@ terminal and in Pi they move under the part step when it comes.
   campaign does not reset it`. Then it resets the worktree with `git reset --hard` to that commit, and adds the note `campaign: part <n>
 failed and was reset: its notes describe code that is gone` to the run memory. Then a new planner session gets the
   `rundown` prompt with the inputs `goal`, `shipped` (the shipped parts, each one as `{ item, commit, divergence }`, as JSON), `item`, `status`
-  (the ship status, or `shipped with judge score 0`, with `, <outcome>`
+  (the ship status, or `shipped, judge rejected`, with `, <outcome>`
   of the fix round after it when the part had one), `reply` (the reply of the fix round's implementer after a fix round that has one), `handoff`, `findings` (the findings of the
   fix round's judge when it gave some), `memory` (the notes of the run memory of the campaign, as `#<k> <note>` lines), `remaining` (the
   remaining parts, as JSON) and `patch` (the path of `item-<n>/item.patch`, when the part changed something). Empty inputs are left out. It answers through `respond` with a rundown, suggestions and proposed parts.
@@ -577,8 +578,8 @@ failed and was reset: its notes describe code that is gone` to the run memory. T
 parts. The number of the part step counts every part that ran. The result is
 `{ "status": "done", "subject", "head", "score", "findings", "change", "items": [{ "item", "result" }], "lessons" }`,
 where `score` and `findings` are those of the last campaign judge, as in a ship result, with the status `rejected` when the
-last campaign judge gave 0, or `{ "status": "stopped", "items", "rundown", "lessons", "change" }`,
-with no `rundown` when the user stopped at the question about a part still at 0. A part that the user kept has `"kept": true` and `findings`. The `result` of
+last campaign judge rejected the change, or `{ "status": "stopped", "items", "rundown", "lessons", "change" }`,
+with no `rundown` when the user stopped at the question about a part still rejected. A part that the user kept has `"kept": true` and `findings`. The `result` of
 each shipped part, and of the failed part in a stopped result, is its `ship` result, with its `divergence` and its child run ID as
 `runId`, and after a fix round that shipped, that the user kept or at which the user stopped, the `head`, `subject` and judge fields of the last fix round. `head` is the commit of the last part, or the branch head
 after the thermoloop when one ran, and `change` has the main
@@ -1271,6 +1272,7 @@ the run started with. A script's own declaration of the same name takes their pl
 | `await pipeline(items, ...stages)` | Sends each item through the stages in order, and the items at once. Give each `session` of a stage a different `key` |
 | `subjectOf(text)` | The first non-empty line of `text`, without leading `#` |
 | `oneLine(text)` | `text` with each whitespace run made one space, trimmed |
+| `diverged(divergence)` | Whether a judge's divergence names one: not missing, not empty and not `none` |
 | `await memory(ref)` | The run memory of `ref`, `{ path, plain, item }`: the OptMem store `path`, through `$HOME/.optmem/memo` with `MEMORY_DIR` set to `path`, or with `plain` the file `<path>/notes.txt` of `#<k> <note>` lines, with no summaries, and in both stores `<path>/notes.keys`, the key `<run-id>/<note>.<n>` of each note, its stored line and the count of that line among the adds of this execution, from 1, whose line is `<k>` in the plain store; an add whose key is there adds no note. Without `ref.path`, opens the store `<runDir>/memory` with `memo init` and `memo config PART_CHARS=100000`, or, without `memo`, the plain store, and logs the install command of OptMem. `.ref` goes to a child run. `.note(author, round, notes)` adds each note, as the line `[item <item> ]<author>[ r<round>]: <note>`, with its whitespace collapsed, empty ones left out, and words cut from its end above 280 UTF-8 bytes, then, in an OptMem store, answers each compression that `memo` asks for with a `summarizer` turn and `memo nap`. `memo` asks only when the last non-empty line of its output is the whole line `Run: <memo> nap <lo>-<hi> "<your line>"`: the prompt runs from the last line before it that starts with `Compress memories #`, so notes that hold these words ask nothing. A last line of that form with no such line before it fails with `memo asked for a compression without its prompt: <last line>`, and the 65th request in a row fails with `memo still asks for compressions after 64 summaries`. `.text` is a promise of the notes, one `#<k> <note>` line each. `.finish(item, result)` gives `result` as it is when `ref.path` was given, else `result` with `lessons` and the report line `  lesson <cue>: <lesson> (<evidence>)` for each lesson after the other lines: `[]` with no turn when there are no notes, else the lessons of one `summarizer` turn on the `harvest` prompt with `item` and `result` without its `report` and `memory` keys at any depth, each `{ cue, lesson, evidence }` with its whitespace runs made one space, and `evidence` made `run:<run ID> <references>`, with the run part from the script and each token of the model that does not start with `run:`. `.session(name)` is a session of the role `name` whose first `.ask(prompt, { schema })` starts with a `## memory` section of the notes, from `memo wake` in an OptMem store, and whose `.noted(round, prompt, rule)` adds `When you are done, answer with respond: text is <rule> Each note is one line of at most 280 bytes.`, asks for `{ text, notes }`, adds the notes under the role name, and returns the text. `.noted(round, prompt, rule, fields)`, with `fields` an object of field name to rule, also adds `` `<field>` is <rule>`` for each field after `text is <rule>`, asks for each field as a required string, and returns `{ text, ...fields }` |
 | `await noteLines(notes)` | The `#<k> <note>` lines of `notes.text`, without empty lines |
 | `await commitAll(message)` | Stages every change, and commits it as `message` when something is staged, with the check and the commit in one command, so that a repeat makes no second commit. The shell runs the commit with `exec`, so a stop of the run also stops the commit |
@@ -2233,7 +2235,7 @@ store and calls no model.
   alone. `workflows outline judge` prints `judge  judge`, and `workflows outline` prints for the package scripts:
 
   ```text
-  campaign    split ─ each part: ship ─ judge ─ at 0: thermoloop ─ judge again
+  campaign    split ─ each part: ship ─ judge ─ if rejected: thermoloop ─ judge again
   fix         fix ─ judge
   implement   implement
   judge       judge
@@ -2675,7 +2677,7 @@ frontmatter and the last line `$@`: the run removes them, then adds its inputs a
 remove them. `memory(...).session(...).noted` of the [script lib](#the-script-lib) adds the `respond` answer rule
 of the plan, findings and implement turns. In the same way,
 `workflows/scripts/campaign.js` adds the `respond` answer rule of `split`. The judge rubric is fixed: its eight
-answers, in question order, make the score. `commit`, `compose`, `dom`, `harvest`, `inv`, `judge`, `rundown` and
+answers, in question order, make the score, and any FAIL rejects the change. `commit`, `compose`, `dom`, `harvest`, `inv`, `judge`, `rundown` and
 `select` hold their own `respond` answer rules. A run uses the
 templates as they were when it started.
 

@@ -272,6 +272,9 @@ declare function subjectOf(text: string): string;
 /** The text on one line: each whitespace run made one space, trimmed. */
 declare function oneLine(text: string): string;
 
+/** Whether a judge's divergence names one: not missing, not empty and not `none`. */
+declare function diverged(divergence: string | undefined): boolean;
+
 /** A session whose first prompt starts with the notes of a memory. */
 type RememberingSession = {
 	ask(prompt: string | Promise<string>, options?: AskOptions): Promise<any>;

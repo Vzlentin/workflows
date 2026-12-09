@@ -1,4 +1,4 @@
-// The fix round of a work item that a judge scored 0: one implement turn on the judge's findings, then `commitChange`:
+// The fix round of a work item that a judge rejected: one implement turn on the judge's findings, then `commitChange`:
 // the commit message turn on the judge's findings and the squash of the item from `start`. When the squashed commit has
 // the same tree and message as `HEAD` before the round, the round is `blocked`: `HEAD` goes back and no judge runs.
 // Else `judgeCommit` runs a new judge on the squashed commit.

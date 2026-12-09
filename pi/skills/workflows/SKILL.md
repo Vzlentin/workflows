@@ -112,18 +112,18 @@ branch of the change. `result.code` is the exit code of the run, from the `meta.
 | Workflow | `result.status` | Give |
 | --- | --- | --- |
 | ship | `shipped` | The branch (`value.change.branch`, and the report line `branch <name>`), the rounds, the judge score and `value.findings`. The change is one squashed commit, and the judge judged that commit and its message. |
-| ship | `rejected` | The judge scored the squashed commit 0. The commit and the branch stay. Give the branch and `value.findings`. |
+| ship | `rejected` | The judge rejected the squashed commit: at least one of its eight answers is FAIL. The commit and the branch stay. Give the branch and `value.findings`. |
 | ship | `stopped` | The review rounds ended without SHIP. Give the worktree (the path at the end of the first report line), the round patches in the run directory, and `value.handoff`, the handoff that the last round followed. |
 | ship, rpi, thermoloop | `blocked` | A round changed nothing. Give the worktree (for ship, the path at the end of the first report line) and `value.reply`, the implementer's reason. |
-| campaign | `done` | The branch, one line for each part with its commit and score, and the score and findings of the last campaign judge (`result.score` and `value.findings`). After a first campaign judge of 0, the second report line gives that score and the thermoloop status and rounds. |
-| campaign | `rejected` | The campaign judge gave 0 again after the thermoloop on the whole change. The commits and the branch stay. Give the same lines as for `done`. |
+| campaign | `done` | The branch, one line for each part with its commit and score, and the score and findings of the last campaign judge (`result.score` and `value.findings`). After a first rejected campaign judge, the second report line gives that score and the thermoloop status and rounds. |
+| campaign | `rejected` | The campaign judge rejected the change again after the thermoloop on the whole change. The commits and the branch stay. Give the same lines as for `done`. |
 | campaign | `stopped` | The user stopped the campaign at a part. Give the rundown when the result has one. |
-| campaign | `waiting` | A part failed, or is still at judge 0, and the campaign asks how to continue. See below. |
+| campaign | `waiting` | A part failed, or is still rejected by its judge, and the campaign asks how to continue. See below. |
 | rpi | `implemented` | The commit `value.head` and the branch. |
 | thermoloop | `approved` | The reviewer answered SHIP. Give `value.rounds`, `value.change.branch` and the report line. `land` can land `value.change.branch`. |
 | thermoloop | `stopped` | The rounds ended without SHIP. Give `value.handoff`, and the last review (see below). |
-| judge | `judged` | `result.score`, from 0 to 1, and `value.findings`. |
-| judge | `rejected` | The score is 0. Give `value.findings`. |
+| judge | `judged` | All eight answers are PASS. Give `result.score`, 1, and `value.findings`. |
+| judge | `rejected` | At least one answer is FAIL. Give `result.score`, the passing fraction of the eight answers, and `value.findings`. |
 | land | `landed` | The CI passed on the branch and on `main`. `main` is at `value.head` locally and on `origin`, and the branch is swept: its worktree and its local branch are gone. Give the first report line, and each `check failed:` line. |
 | land | `landed-red` | The branch is on `main`, but the CI of `main` failed or gave no result. Nothing is reverted. Give the first report line, which names the failed run. |
 | land | `refused` | The report line `refused at step <n>: <reason>`. Before step 5, `main` is untouched. Give that line. |
@@ -144,7 +144,7 @@ the harvest. `log` only reads.
 
 A run that waits for an answer has the state `waiting`, with its `question`. Show the question to the
 user. A text longer than 2000 bytes is cut, and its cut line names `workflows log <runId>`, which shows the run and its calls, and `workflows log <runId> <call>`, which prints the whole question of the `input` call. When he answers, call `{ resume: "<runId>", answer: "<his answer>" }`. For a campaign, `stop`
-ends it. For a campaign part still at judge 0, the answers are `keep` (ship it as it is), `fix: <words>` (one more fix
+ends it. For a campaign part that its judge still rejects, the answers are `keep` (ship it as it is), `fix: <words>` (one more fix
 round on his words), `reset` (reset the part and get a rundown), and `stop` (end the campaign, keep the
 commit).
 

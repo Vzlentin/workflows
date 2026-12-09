@@ -22,6 +22,7 @@ import {
 	lessoned,
 	lessonLine,
 	PASSING_JUDGE,
+	REJECTING_JUDGE,
 	piSettings,
 	progressOf,
 	repository,
@@ -123,7 +124,7 @@ describe("workflows ship", () => {
 			"  SHIP",
 			expect.stringMatching(/^commit [0-9a-f]+ fix: correct the README typo$/),
 			"✓ judge",
-			"  judge 0.83",
+			"  judge 1.00",
 		]);
 		expect(JSON.parse(run.stderr[0] ?? "")).toEqual({ progress: ["◉ research"], status: "research" });
 		expect(statusesOf(run.stderr)).toEqual([
@@ -143,7 +144,7 @@ describe("workflows ship", () => {
 		expect(run.stdout).toHaveLength(2);
 		expect(run.stdout[0]).toBe(`run ${run.id}`);
 		expect(report).toEqual([expect.stringMatching(SHIPPED), `branch ${BRANCH}`]);
-		expect(report[0]).toContain("in 2 rounds, judge 0.83,");
+		expect(report[0]).toContain("in 2 rounds, judge 1.00,");
 		expect(result).toMatchObject({ ...PASSING_JUDGE, status: "shipped", memory: NOTES, divergence: "none" });
 		expect(result).not.toHaveProperty("extra");
 		const worktree = worktreeOf(run.id);
@@ -680,7 +681,7 @@ export default function ({ events }) {
 		expect(git(cloned, "rev-parse", "HEAD^")).toBe(git(remote, "rev-parse", "main"));
 	});
 
-	it("exits 1 with the result rejected when the judge scores 0, and keeps the commit", async () => {
+	it("exits 1 with the result rejected when question 1 fails, and keeps the commit", async () => {
 		const zero = { ...PASSING_JUDGE, answers: ["FAIL" as const, ...PASSING_JUDGE.answers.slice(1)] };
 
 		const run = await workflows(["ship", "--json", "Fix the README typo"], {
@@ -691,17 +692,33 @@ export default function ({ events }) {
 		expect(run.code).toBe(1);
 		const outcome = JSON.parse(run.stdout[1] ?? "");
 		expect(Value.Check(OUTCOME, outcome)).toBe(true);
-		expect(outcome).toMatchObject({ state: "done", result: { status: "rejected", code: 1, score: 0 } });
-		expect(outcome.value.score).toBe(0);
-		expect(outcome.report[0]).toMatch(/^rejected Fix the README typo in 1 rounds, judge 0\.00, [0-9a-f]+$/);
+		expect(outcome).toMatchObject({ state: "done", result: { status: "rejected", code: 1, score: 7 / 8 } });
+		expect(outcome.value.score).toBe(7 / 8);
+		expect(outcome.report[0]).toMatch(/^rejected Fix the README typo in 1 rounds, judge 0\.88, [0-9a-f]+$/);
 		const listed = await workflows(["list", "--json"], { cwd: repo });
 		expect(JSON.parse(listed.stdout[0] ?? "")).toEqual([
-			expect.objectContaining({ runId: run.id, result: { status: "rejected", code: 1, score: 0 } }),
+			expect.objectContaining({ runId: run.id, result: { status: "rejected", code: 1, score: 7 / 8 } }),
 		]);
 		const worktree = worktreeOf(run.id);
 		expect(git(worktree, "rev-parse", "--short", "HEAD")).toBe(outcome.value.head);
 		expect(git(worktree, "rev-parse", "HEAD^")).toBe(start);
 		expect(git(worktree, "log", "-1", "--format=%B")).toBe(`${COMMIT.subject}\n\n${COMMIT.body}`);
+	});
+
+	it("exits 1 with the result rejected when only question 4 fails, and keeps the commit", async () => {
+		const run = await workflows(["ship", "--json", "Fix the README typo"], {
+			cwd: repo,
+			script: { edits: [FIXED], judge: REJECTING_JUDGE },
+		});
+
+		expect(run.code).toBe(1);
+		const outcome = JSON.parse(run.stdout[1] ?? "");
+		expect(outcome).toMatchObject({ state: "done", result: { status: "rejected", code: 1, score: 7 / 8 } });
+		expect(outcome.value.findings).toEqual(REJECTING_JUDGE.findings);
+		expect(outcome.report[0]).toMatch(/^rejected Fix the README typo in 1 rounds, judge 0\.88, [0-9a-f]+$/);
+		const worktree = worktreeOf(run.id);
+		expect(git(worktree, "rev-parse", "--short", "HEAD")).toBe(outcome.value.head);
+		expect(git(worktree, "rev-parse", "HEAD^")).toBe(start);
 	});
 
 	it("uses a relative local repository and a piped work item", async () => {
@@ -778,7 +795,7 @@ export default function ({ events }) {
 		expect(result).toMatchObject({ status: "shipped", subject: "Fix the README typo" });
 		expect(result.change.branch).toBe("fix-the-readme-typo");
 		expect(result.divergence).toBe("none");
-		expect(result.score).toBeCloseTo(5 / 6);
+		expect(result.score).toBe(1);
 		expect(report).toEqual([expect.stringMatching(SHIPPED), "branch fix-the-readme-typo"]);
 		const worktree = worktreeOf(run.id);
 		expect(git(worktree, "log", "-1", "--format=%B")).toBe("Fix the README typo");
@@ -826,7 +843,7 @@ export default function ({ events }) {
 		expect(run.code).toBe(0);
 		const { value: result } = JSON.parse(run.stdout[1] ?? "");
 		expect(result).toMatchObject({ status: "shipped", subject: COMMIT.subject, findings: PASSING_JUDGE.findings });
-		expect(result.score).toBeCloseTo(5 / 6);
+		expect(result.score).toBe(1);
 		const message = git(worktreeOf(run.id), "log", "-1", "--format=%B");
 		expect(message).toBe(`${COMMIT.subject}\n\n${COMMIT.body}`);
 	});
@@ -1517,7 +1534,7 @@ describe("workflows resume of ship runs", () => {
 			"  SHIP",
 			expect.stringMatching(/^commit [0-9a-f]+ fix: correct the README typo$/),
 			"judge",
-			"  judge 0.83",
+			"  judge 1.00",
 		]);
 		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["implement", "review", "commit", "judge", "harvest"]);
 		expect(resumed.model.find("implement")?.prompt).toContain("## plan\nProblem: README.md says wrold.");
@@ -1560,7 +1577,7 @@ describe("workflows resume of ship runs", () => {
 				workflow: "ship",
 				title: "Fix the README typo",
 				state: "done",
-				result: { status: "shipped", code: 0, score: 5 / 6 },
+				result: { status: "shipped", code: 0, score: 1 },
 				branch: "fix/correct-the-readme-typo",
 				startedAt: expect.any(String),
 				labels: [],
@@ -1617,7 +1634,7 @@ describe("workflows resume of ship runs", () => {
 			"  SHIP",
 			expect.stringMatching(/^commit [0-9a-f]+ fix: correct the README typo$/),
 			"judge",
-			"  judge 0.83",
+			"  judge 1.00",
 		]);
 	});
 

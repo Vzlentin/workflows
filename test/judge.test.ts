@@ -26,11 +26,11 @@ describe("workflows judge", () => {
 
 		expect(run.code).toBe(0);
 		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
-		expect(report).toEqual([`judge 0.83: ${ITEM}`, `  ${PASSING_JUDGE.findings[0]}`]);
-		expect(result).toMatchObject({ status: "judged", score: 5 / 6, ...PASSING_JUDGE, divergence: "none" });
+		expect(report).toEqual([`judge 1.00: ${ITEM}`]);
+		expect(result).toMatchObject({ status: "judged", score: 1, ...PASSING_JUDGE, divergence: "none" });
 		expect(result.change).toEqual({ repository: await realpath(repo), branch: "feature" });
 		expect(result).not.toHaveProperty("commit");
-		expect(progressOf(run.stderr)).toEqual(["✓ judge", "  judge 0.83"]);
+		expect(progressOf(run.stderr)).toEqual(["✓ judge", "  judge 1.00"]);
 		expect(run.model.calls.map((call) => call.kind)).toEqual(["judge"]);
 		const head = git(repo, "rev-parse", "HEAD");
 		const prompt = run.model.find("judge")?.prompt;
@@ -43,6 +43,56 @@ describe("workflows judge", () => {
 		);
 	});
 
+	it("rejects the change on one FAIL of a later question, and gives the passing fraction as the score", async () => {
+		const answers = PASSING_JUDGE.answers.map((answer, i) => (i === 4 ? "FAIL" : answer));
+		const finding = "5 FAIL src/store.ts:12 writes the file in place, so a crash leaves it half written";
+
+		const run = await workflows(["judge", "--json", "--item", ITEM], {
+			cwd: repo,
+			script: { judge: { answers, findings: [finding] } },
+		});
+
+		expect(run.code).toBe(1);
+		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
+		expect(report).toEqual([`judge 0.88: ${ITEM}`, `  ${finding}`]);
+		expect(result).toMatchObject({ status: "rejected", score: 7 / 8, answers, findings: [finding] });
+		expect(progressOf(run.stderr)).toEqual(["✓ judge", "  judge 0.88"]);
+	});
+
+	it("rejects the change when only question 2 fails", async () => {
+		const answers = PASSING_JUDGE.answers.map((answer, i) => (i === 1 ? "FAIL" : answer));
+
+		const run = await workflows(["judge", "--json", "--item", ITEM], {
+			cwd: repo,
+			script: { judge: { answers, findings: ["2 FAIL README.md:3 breaks the link"] } },
+		});
+
+		expect(run.code).toBe(1);
+		expect(JSON.parse(run.stdout[1] ?? "").value).toMatchObject({ status: "rejected", score: 7 / 8 });
+	});
+
+	it("judges an all-PASS change with a divergence, and gives the divergence as a report line", async () => {
+		const run = await workflows(["judge", "--json", "--item", ITEM], {
+			cwd: repo,
+			script: { judge: { ...PASSING_JUDGE, divergence: "skips the docs" } },
+		});
+
+		expect(run.code).toBe(0);
+		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
+		expect(report).toEqual([`judge 1.00: ${ITEM}`, "  divergence skips the docs"]);
+		expect(result).toMatchObject({ status: "judged", score: 1, divergence: "skips the docs" });
+	});
+
+	it("adds no divergence line when the judge gives an empty divergence", async () => {
+		const run = await workflows(["judge", "--json", "--item", ITEM], {
+			cwd: repo,
+			script: { judge: { ...PASSING_JUDGE, divergence: " " } },
+		});
+
+		expect(run.code).toBe(0);
+		expect(JSON.parse(run.stdout[1] ?? "").report).toEqual([`judge 1.00: ${ITEM}`]);
+	});
+
 	it("says that it does not judge the changes that are not committed, and commits nothing", async () => {
 		await writeFile(join(repo, "README.md"), "local edit\n");
 		const head = git(repo, "rev-parse", "HEAD");
@@ -50,11 +100,10 @@ describe("workflows judge", () => {
 
 		expect(run.code).toBe(0);
 		expect(JSON.parse(run.stdout[1] ?? "").report).toEqual([
-			"judge 0.83: fix the typo",
-			`  ${PASSING_JUDGE.findings[0]}`,
+			"judge 1.00: fix the typo",
 			"uncommitted changes are not judged",
 		]);
-		expect(progressOf(run.stderr)).toEqual(["✓ judge", "  uncommitted changes are not judged", "  judge 0.83"]);
+		expect(progressOf(run.stderr)).toEqual(["✓ judge", "  uncommitted changes are not judged", "  judge 1.00"]);
 		expect(run.model.find("judge")?.prompt).toMatch(new RegExp(`## base\\n${start}\\n\\n## head\\n${head}$`));
 		expect(git(repo, "rev-parse", "HEAD")).toBe(head);
 		expect(git(repo, "status", "--porcelain")).toBe(" M README.md");
@@ -101,7 +150,7 @@ describe("workflows judge", () => {
 
 		expect(here.code).toBe(0);
 		const local = JSON.parse(here.stdout[1] ?? "");
-		expect(local.report).toEqual(["judge 0.83: fix the typo", `  ${PASSING_JUDGE.findings[0]}`]);
+		expect(local.report).toEqual(["judge 1.00: fix the typo"]);
 		expect(local.value.change).toEqual({ repository: await realpath(repo), branch: "feature" });
 		const head = git(repo, "rev-parse", "HEAD");
 		expect(here.model.find("judge")?.prompt).toMatch(new RegExp(`## base\\n${start}\\n\\n## head\\n${head}$`));
@@ -154,9 +203,9 @@ describe("workflows judge", () => {
 
 		expect(run.code).toBe(0);
 		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
-		expect(report).toEqual([`judge 0.83: ${ITEM}`, `  ${PASSING_JUDGE.findings[0]}`]);
-		expect(result).toMatchObject({ status: "judged", score: 5 / 6 });
-		expect(progressOf(run.stderr)).toEqual(["✓ judge", "  judge 0.83"]);
+		expect(report).toEqual([`judge 1.00: ${ITEM}`]);
+		expect(result).toMatchObject({ status: "judged", score: 1 });
+		expect(progressOf(run.stderr)).toEqual(["✓ judge", "  judge 1.00"]);
 		const judge = run.model.find("judge");
 		const head = git(repo, "rev-parse", "HEAD");
 		expect(judge?.prompt).toMatch(new RegExp(`## base\\n${start}\\n\\n## head\\n${head}$`));
@@ -174,7 +223,7 @@ describe("workflows judge", () => {
 		expect(run.code).toBe(0);
 		const { report } = JSON.parse(run.stdout[1] ?? "");
 		const path = String(report.at(-1)).slice("worktree ".length);
-		expect(report).toEqual(["judge 0.83: fix the typo", `  ${PASSING_JUDGE.findings[0]}`, `worktree ${path}`]);
+		expect(report).toEqual(["judge 1.00: fix the typo", `worktree ${path}`]);
 		expect(dirname(path)).toBe(dirname(worktreeAt(repo, run.id)));
 		expect(git(path, "branch", "--show-current")).toBe("feature");
 	});

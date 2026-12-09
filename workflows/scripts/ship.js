@@ -1,7 +1,7 @@
 // `workflows ship` and each `workflows campaign` item, in its worktree: the child runs `rpi.js` and `thermoloop.js`,
 // then `commitChange` and `judgeCommit`: the commit message turn, the squash, and the child run `judge.js` on the
 // squashed commit. A caller may give `memory`, the `ref` of a run memory to go on with. The engine renames the branch
-// from `subject` of the result, and sets its `change`. The ship is `shipped` when the judge scores above 0, and `rejected` at 0, which exits 1
+// from `subject` of the result, and sets its `change`. The ship is `shipped` when the judge says `judged`, else `rejected`, which exits 1
 // and keeps the commit. A judge that fails fails the ship, and a resume judges again. Every Git step is safe to repeat: a resume runs a step
 // again when its result was not saved.
 export const meta = {
