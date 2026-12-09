@@ -1434,11 +1434,15 @@ run (see [Land](#land)), and the host acts on the labels of that task. `serves` 
 A root run of a `worktree: true` or `repo: true` script that serves `item:<id>` runs in the repository of the item.
 Before it prepares the run, the command asks the host for the repositories of the project, with the request
 `{ "type": "repo", "action": "list" }`, which gives `{ "repositories": [{ "name", "path" }] }`. When no loaded entry
-serves `repo`, or the list is empty, the run starts as without the label. Otherwise the command reads the item with
+serves `repo`, or the list is empty, the run starts as without the label when the command has `--repo` or the current
+directory is in a Git repository. Otherwise the command reads the item with
 `{ "type": "item", "action": "read", "id": <id> }`, and an error of that request refuses the start. The repository is
 the one that the `repository` field of the item names, else the only repository of the list. The run then starts as
 with `--repo <path>` of that repository. These cases refuse the start, and a new run has no run directory:
 
+- No entry serves `repo` or the list is empty, the command has no `--repo`, and the current directory is not in a Git
+  repository: `item <id>: the project has no repository, and <cwd> is not in a Git repository: projects repo add
+  <name> <path>`, exit 1. When no entry serves `repo`, the message ends after `repository`.
 - The item has no repository, and the list has two or more: `item <id> has no repository, and the project has <n>:
   projects item set <id> --repository <name>`, exit 1.
 - The list has no repository of that name: `item <id>: the project has no repository <name>`, exit 1.

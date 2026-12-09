@@ -131,4 +131,26 @@ describe("a run that serves an item", () => {
 		expect(old.code).toBe(0);
 		expect(await worktreeRepository(old.id)).toBe(await realpath(a));
 	});
+
+	it("refuses a project with no repository outside Git, and names the command that adds one", async () => {
+		await project("b", []);
+
+		const run = await workflows(["w", "--serves", "item:1"], { cwd: root });
+		expect([run.code, run.stderr[0]]).toEqual([
+			1,
+			`workflows: item 1: the project has no repository, and ${root} is not in a Git repository: projects repo add <name> <path>`,
+		]);
+		const listed = await workflows(["list", "--json"], { cwd: root });
+		expect(JSON.parse(listed.stdout[0] ?? "")).toEqual([]);
+	});
+
+	it("refuses a host with no entry that serves repo outside Git", async () => {
+		await setEntries({ projects: ITEMS_ENTRY });
+
+		const run = await workflows(["w", "--serves", "item:1"], { cwd: root });
+		expect([run.code, run.stderr[0]]).toEqual([
+			1,
+			`workflows: item 1: the project has no repository, and ${root} is not in a Git repository`,
+		]);
+	});
 });

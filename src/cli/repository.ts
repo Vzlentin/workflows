@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import type { Client } from "@vzlentin/harness/client";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { gitSucceeds } from "../git.ts";
 import { repositoryAt } from "../launch/worktree.ts";
 import { UsageError } from "../workflow/find.ts";
 import { PLACEMENT_OPTIONS, type Placement } from "../workflow/meta.ts";
@@ -43,8 +44,8 @@ export function servedItem(labels: readonly string[], placement: Placement): num
 /**
  * The repository of a run that serves the item `item`, from the host of `client`: the real path of the repository that
  * the item names, or of the only repository of the project. A host with no entry that serves `repo`, or a project with
- * no repository, gives `repo`, the `--repo` of the command. A `repo` that is not the item's repository, resolved from
- * `cwd`, throws `UsageError`.
+ * no repository, gives `repo`, the `--repo` of the command; with no `repo` and a `cwd` outside Git, it throws. A `repo`
+ * that is not the item's repository, resolved from `cwd`, throws `UsageError`.
  */
 export async function itemRepository(
 	client: Client,
@@ -52,9 +53,19 @@ export async function itemRepository(
 	repo: string | undefined,
 	cwd: string,
 ): Promise<string | undefined> {
-	const { repositories } = await listRepositories(client);
+	const listed = await listRepositories(client);
+	const repositories = listed?.repositories ?? [];
 
-	if (repositories.length === 0) return repo;
+	if (repositories.length === 0) {
+		if (repo === undefined && !(await gitSucceeds(cwd, "rev-parse", "--show-toplevel"))) {
+			const add = listed === undefined ? "" : ": projects repo add <name> <path>";
+
+			throw new Error(`item ${item}: the project has no repository, and ${cwd} is not in a Git repository${add}`);
+		}
+
+		return repo;
+	}
+
 	const { repository } = Value.Parse(ITEM, await client.requestEntry({ type: "item", action: "read", id: item }));
 	const only = repositories.length === 1 ? repositories[0] : undefined;
 	const name = repository ?? only?.name;
@@ -65,13 +76,13 @@ export async function itemRepository(
 		);
 	}
 
-	const listed = repositories.find((candidate) => candidate.name === name);
+	const named = repositories.find((candidate) => candidate.name === name);
 
-	if (listed === undefined) throw new Error(`item ${item}: the project has no repository ${name}`);
-	const path = await repositoryAt(listed.path);
+	if (named === undefined) throw new Error(`item ${item}: the project has no repository ${name}`);
+	const path = await repositoryAt(named.path);
 
 	if (path === undefined) {
-		throw new Error(`item ${item}: repository ${name} at ${listed.path} is not the top level of a Git repository`);
+		throw new Error(`item ${item}: repository ${name} at ${named.path} is not the top level of a Git repository`);
 	}
 
 	if (repo !== undefined && (await repositoryAt(resolve(cwd, repo))) !== path) {
@@ -81,12 +92,12 @@ export async function itemRepository(
 	return path;
 }
 
-/** The repositories of the project of the host of `client`; none when no entry of the host serves `repo`. */
+/** The repositories of the project of the host of `client`; `undefined` when no entry of the host serves `repo`. */
 async function listRepositories(client: Client) {
 	try {
 		return Value.Parse(REPOSITORIES, await client.requestEntry({ type: "repo", action: "list" }));
 	} catch (error) {
-		if (error instanceof Error && error.message.startsWith(UNSERVED)) return { repositories: [] };
+		if (error instanceof Error && error.message.startsWith(UNSERVED)) return undefined;
 		throw error;
 	}
 }
