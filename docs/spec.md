@@ -27,9 +27,9 @@ for a baseline that cannot be kept.
 
 ```text
 research session:   research (documents the code as it is)
-plan session:       plan (with the research)  ->  handoff
-implement session:  implement the handoff                      <- round 1, then each round after FIX
-review session:     review (SHIP or FIX)  ->  handoff (on FIX, back to implement)
+plan session:       plan (with the research)  ->  the plan contract
+implement session:  implement the item, research, plan, findings  <- round 1, then each round after FIX
+review session:     review (SHIP or FIX)  ->  findings (on FIX, back to implement with the plan)
 commit session:     commit message, then the squash, after SHIP
 judge session:      fixed rubric, on the squashed commit
 ```
@@ -95,7 +95,7 @@ does today, with `path:line` references, the patterns and tests of that area, an
 reports the false premises of the work item, the statements about the code that the code shows to be false, with
 `path:line` evidence, or says that it found none. It documents and does not suggest changes, and if it has a subagent
 tool, can spawn subagents to search in parallel. The plan prompt gets its reply as its `research` section, after the
-work item. The planner reports each false premise in its brief and does not build it. The research prompt has no
+work item, and the first implement prompt gets it again. The planner reports each false premise in its brief and does not build it. The research prompt has no
 memory and gives no notes.
 
 The work item ships onto the branch `ship/<run-id>`, or `--branch`, in a worktree next to the repository (see [The meta block](#meta)), and a shipped run renames that
@@ -127,11 +127,12 @@ https://raw.githubusercontent.com/VictorTaelin/OptMem/main/install.sh | sh`. The
 store keep it plain. A `memo` call on an OptMem store whose `memo` is gone fails with `workflows: memo of OptMem is
 missing at <path>. Install it with: <install command>`.
 
-The planner's handoff, each implement turn and the reviewer's handoff answer through `respond` with their text and a
-list of notes, each one line of at most 280 bytes: the planner gives its decisions with their reasons, the
-implementer gives what it tried and what it observed, and the reviewer gives what its review checked and found sound,
-and the lessons that later work needs, but not its findings, which its handoff gives. The reviewer has no handoff on
-SHIP or on FIX in the last round, so it gives no notes then. Each note becomes one `memo note` of the line
+The plan turn, each implement turn and the reviewer's findings turn answer through `respond` with their text and a
+list of notes, each one line of at most 280 bytes. The planner's text is its plan contract, the brief as it wrote
+it, and its notes are its decisions with their reasons. The implementer gives what it tried and what it observed. The
+reviewer's text is its findings, each with its fix, and its notes are what its review checked and found sound, and
+the lessons that later work needs, but not its findings. The reviewer has no findings turn on SHIP or on FIX in the
+last round, so it gives no notes then. Each note becomes one `memo note` of the line
 `[part <n> ]<author>[ r<round>]: <note>`, with its whitespace collapsed, where the author is `planner`, `implementer`
 or `reviewer`, the part is the campaign part, and the planner has no round. Empty notes are left out, and a line above
 280 UTF-8 bytes loses words from its end. When `memo` asks to compress notes, a `summarizer` session answers with one
@@ -186,8 +187,9 @@ The result of the run, which `--json` prints, has `status` and `rounds`; `head`,
 squashed commit, when `shipped` or `rejected`; `change`, the main checkout and the branch that the worktree ends on, for
 every status, as [Branch name](#branch-name) gives it; `score`, `answers`, the eight answers in question order, and `findings`, the finding
 lines of the judge, when the judge answered; `divergence`, the divergence line of
-the judge with its whitespace runs made one space, when the judge answered; `reply` when blocked; `handoff`, the
-handoff that the last round used, when blocked or stopped; `memory`, the
+the judge with its whitespace runs made one space, when the judge answered; `reply` when blocked; `handoff`, what
+the last implement round followed (the plan contract, then a `## findings` section with the findings of the last FIX
+round when there was one), when blocked or stopped; `memory`, the
 notes of the run memory in order as `#<k> <note>` lines, or `[]` when there are none, for every status; and `lessons`,
 the lessons of the harvest, for every status of a ship run that is not a campaign part.
 
@@ -206,8 +208,8 @@ first implement of `ship`, with no review, no judge and no squash. The work item
 `--branch`, which keeps its name. The steps are `research`, `plan` and `implement`. As a child run, it also takes `overlay`, and gives it to its child runs: see [Child runs](#child-runs).
 
 The research and plan sessions are those of `ship`. The step `implement` runs [implement](#implement) as a child
-run, with the planner's handoff as the plan, round 1, the start commit, the subject of the work item as the message,
-and the `ref` of the run memory. When the branch has no change from the start commit, the run is blocked: it prints
+run, with the planner's plan contract as the plan, the work item as `item`, the research document as `research`, round
+1, the start commit, the subject of the work item as the message, and the `ref` of the run memory. When the branch has no change from the start commit, the run is blocked: it prints
 `blocked <subject>` and the implementer's reply, and exits 1. Otherwise the implement step logs the size of the
 change, and the command prints `implemented <subject>, <commit>` and exits 0.
 
@@ -215,8 +217,8 @@ Without a caller, the run opens its own store, as `ship` does, and ends with the
 implemented or blocked. Its result then has `lessons`, and the report has a line for each lesson.
 
 The result has `status` (`implemented` or `blocked`), `memory`, the notes of the store as `#<k> <note>` lines, and
-`reply`, from the implement result. When implemented, it has `head` and `plan`, the planner's handoff; when blocked,
-`rounds`, which is 1, and `handoff`, the planner's handoff, as a blocked thermoloop has. It has `change`: the change
+`reply`, from the implement result. When implemented, it has `head` and `plan`, the planner's plan contract; when
+blocked, `rounds`, which is 1, and `handoff`, the plan contract, as a blocked thermoloop has. It has `change`: the change
 of its checkout, or, for a run with a worktree of its own, as [Branch name](#branch-name) gives it.
 
 ## Implement
@@ -229,14 +231,14 @@ workflows implement --message "fix: the typo" --round 2 plan.md
 `workflows implement` follows a plan in one implement session, and commits the change in the current directory. It
 has no worktree of its own and no step of its own: as a child run, it runs in the directory of its caller, and its
 log line goes under the step of its caller. The plan comes as the work item of `ship` does. `--message` is the commit
-message, and `--round`, default 1, is the round of the implementer's notes. A caller may give `item`, the work item
-that the plan serves. A caller also gives `start`, the commit that the change starts from, and `memory`, the `ref` of a run memory to go on
+message, and `--round`, default 1, is the round of the implementer's notes. `--item` is the work item that the plan
+serves, `--research` the research document of the plan, and `--findings` the review findings that this round fixes. A caller also gives `start`, the commit that the change starts from, and `memory`, the `ref` of a run memory to go on
 with. Without `memory`, the run opens its own store, as `ship` does. Without `start`, a checkout with changes that
 are not committed fails with `the checkout has changes that are not committed; commit or stash them first` before any
 session, and `start` is `HEAD`. As a child run, it also takes `overlay`: see [Child runs](#child-runs).
 
-The `implementer` session gets the `implement` prompt with the plan, after the notes of the memory, and gives its
-report and notes. With `item` and no `--message`, the answer rule also asks for `subject`, the commit subject of the
+The `implementer` session gets the `implement` prompt, after the notes of the memory, with the sections `item`,
+`research`, `plan` and `findings` in this order, each one only when it is not empty, and gives its report and notes. With `item` and no `--message`, the answer rule also asks for `subject`, the commit subject of the
 change as a Conventional Commit, and `body`, what the change fixed and why. The commit message is then the subject when
 it is one line of the form `<type>[(<scope>)][!]: <text>`, else the subject of `item` when it has that form, else
 `fix: <subject of item>` with its first letter in lower case, followed by an empty line and the trimmed body when the
@@ -245,7 +247,7 @@ stages all changes and commits them as the message, when something is staged. Co
 the implementer made are kept. When the branch has no change from `start`, the run is blocked: it prints
 `blocked <subject>` and the implementer's reply, and exits 1. Otherwise it logs the size of the change from the
 `HEAD` before the session, `+<insertions> -<deletions> in <n> file(s)` or `no new changes`, prints
-`implemented <subject>, <commit>` and exits 0. `<subject>` is the subject of the plan.
+`implemented <subject>, <commit>` and exits 0. `<subject>` is the subject of `item`, else the subject of the plan.
 
 The result has `status` (`implemented` or `blocked`), `reply`, the implementer's report, `memory`, the notes of the store
 as `#<k> <note>` lines, and `head`, the short commit, when implemented.
@@ -334,15 +336,15 @@ session.
 `--repo <path>` runs the thermoloop in the checkout of a local repository, with the rules of `repo: true` in
 [`meta`](#meta). The change, the `wip` commit and the round commits are those of that checkout.
 
-Each round reviews the change, and on FIX the reviewer's handoff is implemented as the next round. So each round
+Each round reviews the change, and on FIX the reviewer's findings are implemented, with the plan, as the next round. So each round
 has the step `round <n>/<rounds>: review`, after `round <n>/<rounds>: implement` from round 2.
 `ship` gives the script `start`, the commit that the change starts from, and `item`, so the script does none of the
-steps above, and `plan`, `reply` from `rpi`, which the first review gets, and `memory`, the `ref` of its run memory.
+steps above, and `plan` and `reply` from `rpi`: every review and fix round gets the plan, and the first review gets the reply. It also gives `memory`, the `ref` of its run memory.
 `campaign` gives `start`, `item` (the goal), `rounds` and `memory` after a campaign judge of 0. It gives no `patches`,
 so the round patches go into the run directory of the thermoloop.
 
-The step `round <n>/<rounds>: implement` runs [implement](#implement) as a child run, with the handoff as the plan,
-round `<n>`, the commit of `HEAD` before the round as the start commit, the work item as `item`, no message, and the `ref` of the run memory:
+The step `round <n>/<rounds>: implement` runs [implement](#implement) as a child run, with the plan that the
+caller gave (the same in every round, empty without a caller), the findings of the review of round `<n-1>`, round `<n>`, the commit of `HEAD` before the round as the start commit, the work item as `item`, no message, and the `ref` of the run memory:
 
 - If the implement run is blocked, as a round that changes nothing is, the thermoloop is blocked. It prints `blocked <subject> after <n> rounds` and
   the implementer's reply, and exits 1.
@@ -351,21 +353,22 @@ round `<n>`, the commit of `HEAD` before the round as the start commit, the work
   without new changes still goes to review when earlier changes remain.
 
 The implement step logs the size of the round's change, `+<insertions> -<deletions> in <n> file(s)` or `no new
-changes`, and the review step logs `SHIP` or `FIX`. The review session gets the work item, the handoff that the
-last implement session followed, the implementer's reply (both none in round 1 without a caller), and the paths of
+changes`, and the review step logs `SHIP` or `FIX`. The review session gets the work item, the plan that the
+caller gave (none without a caller), the implementer's reply of the last round (none in round 1 without a caller), and the paths of
 the round's patches in the run directory, or in the `patches` folder that `ship` gives: `round-<n>.patch` from the start
 commit, and from round 2 `round-<n>-fix.patch` from the previous round. From round 2, the prompt also gets a `## scope`
 section: the review covers only the fix patch, and a finding is a part of the plan that is not done, a problem that the
 fix added, or a reproduced bug, so the rounds end. The review turn ends with SHIP or FIX through `respond`: SHIP when
-the review has no finding, FIX when it has one or more. On FIX, its handoff gives every finding with its fix, and the
-next round fixes all of them.
+the review has no finding, FIX when it has one or more. On FIX, a second turn of the review session gives every finding
+with its fix, and the next round fixes all of them.
 
 On SHIP, the command prints `approved <subject> in <n> rounds, <commit>` and exits 0. A run that is not approved
 after `--rounds` rounds prints `stopped <subject> after <n> rounds` and exits 1. The memory works as in `ship`, in the store
 that `ship` gives, or in its own store without a caller. The result has `status` (`approved`, `blocked` or `stopped`),
 `change`, the main checkout of the repository and the output of `git branch --show-current` in the checkout of the
 review (no `change` on a detached HEAD), `rounds`,
-`handoff`, the handoff that the last round used, when blocked or stopped, `memory`, and `reply` when blocked. Without a caller, the run
+`handoff`, what the last implement round followed (the plan, then a `## findings` section with the findings of the last
+FIX round when there was one), when blocked or stopped, `memory`, and `reply` when blocked. Without a caller, the run
 ends with the harvest of `ship` at each end: approved, stopped or blocked. Its result then has `lessons`, and the report
 has a line for each lesson. A run that runs again in a worktree gives the lessons of that child run.
 
@@ -2664,13 +2667,13 @@ task of the caller's run. A child run without a worktree can have an empty run d
 
 ## Prompts
 
-`workflows/prompts/` holds the Pi prompt templates `research`, `plan`, `handoff`, `implement`, `review`, `judge` and
+`workflows/prompts/` holds the Pi prompt templates `research`, `plan`, `implement`, `review`, `judge` and
 `commit`, `split` and `rundown` for `campaign`, `inv`, `dom`, `compose` and `select` for `optimize`, and `harvest`, the
 summarizer turn that distils the lessons of the run memory. Edit the wording there. Keep the
 frontmatter and the last line `$@`: the run removes them, then adds its inputs as `## <name>` sections.
 `workflows/scripts/thermoloop.js` adds the rules of the [review loop](#thermoloop), so a template edit cannot
 remove them. `memory(...).session(...).noted` of the [script lib](#the-script-lib) adds the `respond` answer rule
-of the handoff and implement turns. In the same way,
+of the plan, findings and implement turns. In the same way,
 `workflows/scripts/campaign.js` adds the `respond` answer rule of `split`. The judge rubric is fixed: its eight
 answers, in question order, make the score. `commit`, `compose`, `dom`, `harvest`, `inv`, `judge`, `rundown` and
 `select` hold their own `respond` answer rules. A run uses the

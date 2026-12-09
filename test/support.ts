@@ -427,7 +427,7 @@ export async function repository(path: string, readme = "# Demo\n\nHello wrold\n
 
 export type Kind =
 	| "plan"
-	| "handoff"
+	| "findings"
 	| "implement"
 	| "research"
 	| "review"
@@ -461,7 +461,7 @@ const MEMORY = /^## memory\n[\s\S]*?\n\n/;
 const KINDS: readonly (readonly [string, Kind])[] = [
 	["Research the codebase", "research"],
 	["Plan this change.", "plan"],
-	["Write a handoff document", "handoff"],
+	["Give every finding of your review", "findings"],
 	["Implement this plan", "implement"],
 	["Perform a deep code quality audit", "review"],
 	["## Vocabulary", "judge"],
@@ -540,7 +540,7 @@ export type Script = {
 	readonly select?: readonly string[];
 	/** The lessons of each harvest answer, `[]` by default. */
 	readonly lessons?: readonly Lesson[];
-	/** The handoff and implement answers give no notes, so the run memory stays empty. */
+	/** The plan, findings and implement answers give no notes, so the run memory stays empty. */
 	readonly silent?: boolean;
 	/** Ctrl+C: `abort` presses it, and `signal` aborts at the first press. */
 	readonly interrupt: { readonly signal: AbortSignal; abort(): void };
@@ -596,8 +596,8 @@ export const COMMIT: Commit = {
 
 /** The commit subject and body that an implement turn writes by default. */
 export const FIX_COMMIT: Commit = {
-	subject: "fix(readme): apply the review handoff",
-	body: "The round did what the handoff asked.",
+	subject: "fix(readme): apply the review findings",
+	body: "The round fixed what the review found.",
 };
 
 /** The judge's answer to a commit with no message body, for `needsBody`. */
@@ -688,6 +688,8 @@ export class FakeModel {
 
 			if (kind === "review") return this.#review();
 
+			if (kind === "plan") return this.#plan(this.count(kind));
+
 			if (kind === "implement") {
 				return implemented(this.count(kind), "I fixed the typo in README.md.", this.#script);
 			}
@@ -743,11 +745,11 @@ export class FakeModel {
 			case "research":
 				return fauxAssistantMessage("Summary: README.md:1 says wrold.");
 			case "plan":
-				return fauxAssistantMessage("Problem: README.md says wrold.");
-			case "handoff":
+				return this.#plan(nth);
+			case "findings":
 				return respond({
-					text: `Handoff ${nth}: replace wrold with world in README.md.`,
-					notes: this.#script.silent ? [] : [`Handoff ${nth}: one word\n changes.`, " "],
+					text: `Findings ${nth}: replace wrold with world in README.md.`,
+					notes: this.#script.silent ? [] : [`Findings ${nth}: one word\n changes.`, " "],
 				});
 			case "implement": {
 				const edit = this.#script.edits?.[nth - 1];
@@ -850,6 +852,14 @@ export class FakeModel {
 		}
 
 		return respond({ divergence: "none", ...judge });
+	}
+
+	/** The plan contract of the nth plan turn, with its notes, through `respond`. */
+	#plan(nth: number): AssistantMessage {
+		return respond({
+			text: "Problem: README.md says wrold.",
+			notes: this.#script.silent ? [] : [`Plan ${nth}: one word\n changes.`, " "],
+		});
 	}
 
 	/** The findings of the nth review, then its scripted verdict through `respond`. */

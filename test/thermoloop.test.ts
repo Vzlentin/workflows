@@ -110,7 +110,7 @@ describe("workflows thermoloop", () => {
 		expect(result).toMatchObject({
 			status: "approved",
 			rounds: 2,
-			memory: ["#0 reviewer r1: Handoff 1: one word changes.", "#1 implementer r2: Implement 1: README.md had wrold."],
+			memory: ["#0 reviewer r1: Findings 1: one word changes.", "#1 implementer r2: Implement 1: README.md had wrold."],
 			change: { repository: await realpath(repo), branch: "feature" },
 		});
 		expect(progressOf(run.stderr)).toEqual([
@@ -122,7 +122,7 @@ describe("workflows thermoloop", () => {
 			"  SHIP",
 		]);
 		expect(statusesOf(run.stderr)).toEqual(["round 1/3: review", "round 2/3: implement", "round 2/3: review", "-"]);
-		expect(run.model.calls.map((call) => call.kind)).toEqual(["review", "handoff", "implement", "review", "harvest"]);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["review", "findings", "implement", "review", "harvest"]);
 
 		// A root thermoloop owns its memory, so it ends with the lessons of its notes.
 		expect(result.lessons).toEqual([lessoned(run.id)]);
@@ -138,22 +138,55 @@ describe("workflows thermoloop", () => {
 			new RegExp(`## item\\n${ITEM}\\n\\n## change\\n${patch}\\n\\nWhen you are done`),
 		);
 		expect(await readFile(patch, "utf8")).toContain("+Hello world\n");
-		expect(run.model.find("implement")?.prompt).toContain("## plan\nHandoff 1: ");
+		expect(run.model.find("implement")?.prompt).toContain("## findings\nFindings 1: ");
 
 		// The run opens its own memory, and the review of each later round gets the notes.
 		const memory = join(runsOf(root), run.id ?? "", "memory");
-		expect(await readFile(join(memory, "LOG.txt"), "utf8")).toMatch(/^#0 \d{4}-\d{2}-\d{2} reviewer r1: Handoff 1: /);
+		expect(await readFile(join(memory, "LOG.txt"), "utf8")).toMatch(/^#0 \d{4}-\d{2}-\d{2} reviewer r1: Findings 1: /);
 		const calls = (await readFile(join(root, "home", ".optmem", "calls.log"), "utf8")).trim().split("\n");
 		expect(calls.map((line) => JSON.parse(line).dir)).toEqual(calls.map(() => memory));
 		expect(run.model.find("review")?.prompt).not.toContain("## memory");
 		expect(run.model.find("review", 1)?.prompt).toMatch(
-			/^## memory\n#0 reviewer r1: Handoff 1: one word changes\.\n#1 implementer r2: Implement 1: README\.md had wrold\.\n\nPerform/,
+			/^## memory\n#0 reviewer r1: Findings 1: one word changes\.\n#1 implementer r2: Implement 1: README\.md had wrold\.\n\nPerform/,
 		);
 
 		expect(git(repo, "branch", "--show-current")).toBe("feature");
 		expect(git(repo, "log", "--format=%s", `${start}..HEAD`)).toBe(`${FIX_COMMIT.subject}\nfix the typo`);
 		expect(git(repo, "rev-parse", "HEAD^")).toBe(head);
 		expect(await readFile(join(repo, "README.md"), "utf8")).toBe(THANKED);
+	});
+
+	it("keeps the plan of its caller in every round, and gives the implementer the findings of the last review", async () => {
+		const scripts = join(repo, ".workflows", "scripts");
+		await mkdir(scripts, { recursive: true });
+		await writeFile(
+			join(scripts, "caller.js"),
+			[
+				"export const meta = { exit: { stopped: 0 } }",
+				'const start = await sh(["git", "rev-parse", "HEAD^"])',
+				`return await run("thermoloop", { start, item: ${JSON.stringify(ITEM)}, plan: "Contract: say world.", rounds: 2 })`,
+			].join("\n"),
+		);
+		git(repo, "add", ".workflows");
+		git(repo, "commit", "-qm", "caller");
+
+		const run = await workflows(["caller", "--json"], {
+			cwd: repo,
+			script: { edits: [THANKED], verdicts: ["FIX", "FIX"] },
+		});
+
+		expect(run.code).toBe(0);
+		const { value: result } = JSON.parse(run.stdout[1] ?? "");
+		expect(result).toMatchObject({
+			status: "stopped",
+			rounds: 2,
+			handoff: "Contract: say world.\n\n## findings\nFindings 1: replace wrold with world in README.md.",
+		});
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["review", "findings", "implement", "review", "harvest"]);
+		expect(run.model.find("review", 1)?.prompt).toContain("## plan\nContract: say world.\n");
+		expect(run.model.find("implement")?.prompt).toContain(
+			"## plan\nContract: say world.\n\n## findings\nFindings 1: replace wrold with world in README.md.",
+		);
 	});
 
 	it("reviews and fixes the branch of the repository of --repo from another directory", async () => {
@@ -222,7 +255,7 @@ describe("workflows thermoloop", () => {
 		);
 
 		const notes = [
-			"#0 reviewer r1: Handoff 1: one word changes.",
+			"#0 reviewer r1: Findings 1: one word changes.",
 			"#1 implementer r2: Implement 1: README.md had wrold.",
 		];
 
@@ -242,10 +275,10 @@ describe("workflows thermoloop", () => {
 
 		expect(first.code).toBe(130);
 		const notes = join(runsOf(root), first.id ?? "", "memory", "notes.txt");
-		expect(await readFile(notes, "utf8")).toBe("#0 reviewer r1: Handoff 1: one word changes.\n");
+		expect(await readFile(notes, "utf8")).toBe("#0 reviewer r1: Findings 1: one word changes.\n");
 
 		// The add ran, but its result is not saved, as after a stop between the two.
-		expect(forgetResults("sh", "reviewer r1: Handoff 1")).toBe(1);
+		expect(forgetResults("sh", "reviewer r1: Findings 1")).toBe(1);
 
 		const resumed = await workflows(["resume", first.id ?? ""], {
 			cwd: repo,
@@ -254,7 +287,7 @@ describe("workflows thermoloop", () => {
 
 		expect(resumed.code).toBe(0);
 		expect(await readFile(notes, "utf8")).toBe(
-			"#0 reviewer r1: Handoff 1: one word changes.\n#1 implementer r2: Implement 1: README.md had wrold.\n",
+			"#0 reviewer r1: Findings 1: one word changes.\n#1 implementer r2: Implement 1: README.md had wrold.\n",
 		);
 	});
 
@@ -267,7 +300,7 @@ describe("workflows thermoloop", () => {
 		expect(first.code).toBe(130);
 
 		// The note ran, but its result is not saved, as after a stop between the two.
-		expect(forgetResults("sh", "reviewer r1: Handoff 1")).toBe(1);
+		expect(forgetResults("sh", "reviewer r1: Findings 1")).toBe(1);
 
 		const resumed = await workflows(["resume", first.id ?? ""], {
 			cwd: repo,
@@ -276,12 +309,12 @@ describe("workflows thermoloop", () => {
 
 		expect(resumed.code).toBe(0);
 		const log = await readFile(join(runsOf(root), first.id ?? "", "memory", "LOG.txt"), "utf8");
-		expect(log.match(/reviewer r1: Handoff 1/g)).toHaveLength(1);
+		expect(log.match(/reviewer r1: Findings 1/g)).toHaveLength(1);
 		const calls = (await readFile(join(root, "home", ".optmem", "calls.log"), "utf8")).trim().split("\n");
 
 		const notes = calls
 			.map((line) => JSON.parse(line).args)
-			.filter((args) => args[0] === "note" && String(args[1]).startsWith("reviewer r1: Handoff 1"));
+			.filter((args) => args[0] === "note" && String(args[1]).startsWith("reviewer r1: Findings 1"));
 
 		expect(notes).toHaveLength(1);
 	});

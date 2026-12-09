@@ -40,6 +40,24 @@ describe("workflows implement", () => {
 		expect(git(repo, "branch", "--show-current")).toBe("main");
 	});
 
+	it("gives the implementer the work item, the research, the plan and the findings, and reports the item", async () => {
+		const args = ["--item", "Correct the README", "--research", "Summary: README.md:3 says wrold."];
+		const findings = ["--findings", "Findings 1: README.md:3 still says wrold."];
+
+		const run = await workflows(["implement", "--json", ...args, ...findings, "Problem: the README has a typo."], {
+			cwd: repo,
+			script: { edits: [FIXED] },
+		});
+
+		expect(run.code).toBe(0);
+		const { report } = JSON.parse(run.stdout[1] ?? "");
+		expect(report).toEqual([`implemented Correct the README, ${git(repo, "rev-parse", "--short", "HEAD")}`]);
+		expect(run.model.find("implement")?.prompt).toContain(
+			"\n\n## item\nCorrect the README\n\n## research\nSummary: README.md:3 says wrold.\n\n" +
+				"## plan\nProblem: the README has a typo.\n\n## findings\nFindings 1: README.md:3 still says wrold.\n\n",
+		);
+	});
+
 	it("is blocked when the plan leads to no change", async () => {
 		const run = await workflows(["implement", "--json", PLAN], { cwd: repo });
 

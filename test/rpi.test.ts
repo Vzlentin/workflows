@@ -47,11 +47,16 @@ describe("workflows rpi", () => {
 		expect(result).toMatchObject({ status: "implemented", head, reply: "I fixed the typo in README.md." });
 		expect(result.change).toEqual({ repository: await realpath(repo), branch: `rpi/${run.id}` });
 		expect(result.memory).toEqual([
-			"#0 planner: Handoff 1: one word changes.",
+			"#0 planner: Plan 1: one word changes.",
 			"#1 implementer r1: Implement 1: README.md had wrold.",
 		]);
 		expect(progressOf(run.stderr)).toEqual(["✓ research", "✓ plan", "✓ implement", "  +2 -1 in 1 file"]);
-		expect(run.model.calls.map((call) => call.kind)).toEqual(["research", "plan", "handoff", "implement", "harvest"]);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["research", "plan", "implement", "harvest"]);
+
+		// The implementer gets the work item, the research and the plan contract as the planner wrote it.
+		const implement = run.model.find("implement")?.prompt ?? "";
+		expect(implement).toContain(`## item\n${ITEM}\n\n## research\nSummary: README.md:1 says wrold.\n\n`);
+		expect(implement).toContain("## plan\nProblem: README.md says wrold.");
 
 		// A root rpi owns its memory, so it ends with the lessons of its notes.
 		expect(result.lessons).toEqual([lessoned(run.id)]);

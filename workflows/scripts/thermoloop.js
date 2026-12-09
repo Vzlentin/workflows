@@ -4,7 +4,7 @@
 // in rounds until the reviewer answers SHIP. Each fix round commits with the Conventional Commit subject and the body
 // that the implementer writes for the work item. A change on another branch runs again as a child run in the worktree
 // that has that branch, else in a worktree of its own on it; a dirty worktree of that branch fails the run. A caller
-// gives `start`, the commit that its change starts from, with `item`, and may give `plan` and `reply`, the handoff and
+// gives `start`, the commit that its change starts from, with `item`, and may give `plan` and `reply`, the plan and
 // the report of the implement before, `memory`, the `ref` of a run memory to go on with, and `patches`, the folder of
 // the round patches. Without `memory`, the run ends with the lessons of its own memory. `ship.js` runs it after
 // `rpi.js`, and `campaign.js` after a campaign judge of 0, with `start`, `item`, `rounds` and `memory`.
@@ -60,17 +60,22 @@ const scope = (round) =>
 const EVERY_FINDING = "Give every finding of your review, each with its fix. The next round fixes all of them."
 
 const NOTES =
-	"the document, and notes are what your review checked and found sound, and the lessons that later work needs, " +
-	"one in each note. Do not repeat the findings: the document gives them."
+	"the findings, each with its fix, and notes are what your review checked and found sound, and the lessons that " +
+	"later work needs, one in each note. Do not repeat the findings in the notes."
 
 const notes = await memory(args.memory)
 
-// The handoff that the last implement round followed, and the implementer's reply of that round.
-let plan = args.plan ?? ""
+// The plan of the change, the same in every round, the findings of the last FIX review, and the implementer's reply of
+// the last round.
+const plan = args.plan ?? ""
+let findings = ""
 let reply = args.reply ?? ""
 let before = start
 
-// Each round reviews the change, and on FIX the reviewer's handoff is implemented as the next round.
+// What the last implement round followed: the plan, then the findings that it fixed.
+const handoff = () => [plan, findings === "" ? "" : `## findings\n${findings}`].filter((part) => part !== "").join("\n\n")
+
+// Each round reviews the change, and on FIX the reviewer's findings are implemented, with the plan, as the next round.
 for (let round = 1; ; round++) {
 	phase(`round ${round}/${rounds}: review`)
 	const change = [await writePatch(`${patches}/round-${round}.patch`, start)]
@@ -92,20 +97,20 @@ for (let round = 1; ; round++) {
 	if (round === rounds) {
 		const report = [`stopped ${subject} after ${round} rounds`]
 
-		return notes.finish(item, { status: "stopped", change: ownChange, rounds: round, handoff: plan, memory: await noteLines(notes), report })
+		return notes.finish(item, { status: "stopped", change: ownChange, rounds: round, handoff: handoff(), memory: await noteLines(notes), report })
 	}
 
-	plan = await reviewer.noted(round, `${await prompts.handoff()}\n\n${EVERY_FINDING}`, NOTES)
+	findings = await reviewer.noted(round, EVERY_FINDING, NOTES)
 	before = await sh(["git", "rev-parse", "HEAD"])
 	const next = round + 1
 
 	phase(`round ${next}/${rounds}: implement`)
-	const fixed = await run("implement", { plan, round: next, start: before, item, memory: notes.ref })
+	const fixed = await run("implement", { plan, findings, round: next, start: before, item, memory: notes.ref })
 	reply = fixed.reply
 
 	if (fixed.status !== "implemented") {
 		const report = [`${fixed.status} ${subject} after ${next} rounds`, reply]
 
-		return notes.finish(item, { status: fixed.status, change: ownChange, rounds: next, reply, handoff: plan, memory: await noteLines(notes), report })
+		return notes.finish(item, { status: fixed.status, change: ownChange, rounds: next, reply, handoff: handoff(), memory: await noteLines(notes), report })
 	}
 }

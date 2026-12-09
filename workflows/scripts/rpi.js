@@ -34,17 +34,15 @@ phase("plan")
 
 const planner = notes.session("planner")
 
-await planner.ask(prompts.plan({ item, research }))
-
 const plan = await planner.noted(
 	undefined,
-	prompts.handoff(),
-	"the document, and notes are the decisions of this session, each with its reason.",
+	prompts.plan({ item, research }),
+	"the plan contract (the brief) as you wrote it, and notes are the decisions of this session, each with its reason.",
 )
 
 phase("implement")
 
-const implemented = { plan, round: 1, start, message: subject, memory: notes.ref }
+const implemented = { plan, item, research, round: 1, start, message: subject, memory: notes.ref }
 const { status, head, reply } = await run("implement", implemented)
 const lines = await noteLines(notes)
 

@@ -1,8 +1,10 @@
 // One implement turn: the implementer follows a plan, and every change is committed. `rpi.js`, `thermoloop.js` and
 // `fix.js` run it in their directory. A caller gives `start`, the commit that the change starts from, and may give `memory`, the
-// `ref` of a run memory to go on with. The commit message is `message`; else, with `item`, the work item that the plan
-// serves, the subject and body that the implementer writes, with a subject from `item` when its subject is not a
-// Conventional Commit; else the subject of the plan. Every Git step is safe to repeat: a resume runs a step again when its result
+// `ref` of a run memory to go on with, `item`, the work item that the plan serves, `research`, the research document of
+// the plan, and `findings`, the review findings that this round fixes. The prompt gives the item, the research, the plan
+// and the findings, each that is not empty. The report subject is the subject of `item`, else of the plan. The commit
+// message is `message`; else, with `item`, the subject and body that the implementer writes, with a subject from `item`
+// when its subject is not a Conventional Commit; else the subject of the plan. Every Git step is safe to repeat: a resume runs a step again when its result
 // was not saved.
 export const meta = {
 	description: "Implement a plan in the current directory, and commit the change.",
@@ -11,6 +13,8 @@ export const meta = {
 		message: { type: "string" },
 		round: { type: "number", default: 1 },
 		item: { type: "text" },
+		research: { type: "text" },
+		findings: { type: "text" },
 	},
 	exit: { implemented: 0, blocked: 1 },
 	outline: [{ kind: "agent", role: "implementer", label: "implement" }],
@@ -53,7 +57,7 @@ function commitMessage(answer, item) {
 }
 
 const { plan, round } = args
-const subject = subjectOf(plan)
+const subject = subjectOf(args.item ?? plan)
 
 if (args.start === undefined) await assertClean()
 
@@ -62,7 +66,14 @@ const start = args.start ?? before
 const notes = await memory(args.memory)
 
 const implementer = notes.session("implementer")
-const prompt = prompts.implement({ plan })
+
+const prompt = prompts.implement({
+	item: args.item ?? "",
+	research: args.research ?? "",
+	plan,
+	findings: args.findings ?? "",
+})
+
 const rule = "your report, and notes are what you tried and what you observed."
 let reply
 let message

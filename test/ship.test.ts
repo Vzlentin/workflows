@@ -75,12 +75,12 @@ const TOOLS = ["read", "write", "edit", "bash"];
 const HARNESS_TOOLS = ["subagent", "todo", "codemode"];
 
 const answers = (kind: string) =>
-	["review", "commit", "judge", "implement", "handoff", "harvest"].includes(kind) ? ["respond"] : [];
+	["plan", "review", "findings", "commit", "judge", "implement", "harvest"].includes(kind) ? ["respond"] : [];
 
 const NOTES = [
-	"#0 planner: Handoff 1: one word changes.",
+	"#0 planner: Plan 1: one word changes.",
 	"#1 implementer r1: Implement 1: README.md had wrold.",
-	"#2 reviewer r1: Handoff 2: one word changes.",
+	"#2 reviewer r1: Findings 1: one word changes.",
 	"#3 implementer r2: Implement 2: README.md had wrold.",
 ];
 
@@ -179,10 +179,9 @@ describe("workflows ship", () => {
 		expect(calls.map((call) => call.kind)).toEqual([
 			"research",
 			"plan",
-			"handoff",
 			"implement",
 			"review",
-			"handoff",
+			"findings",
 			"implement",
 			"review",
 			"commit",
@@ -201,12 +200,11 @@ describe("workflows ship", () => {
 
 		const research = run.model.find("research");
 		const plan = run.model.find("plan");
-		const planned = run.model.find("handoff");
 		const implement = run.model.find("implement");
 		const review = run.model.find("review");
-		const handoff = run.model.find("handoff", 1);
+		const findings = run.model.find("findings");
 
-		for (const call of [research, plan, planned]) expect(call?.prompt).not.toContain("## memory");
+		for (const call of [research, plan]) expect(call?.prompt).not.toContain("## memory");
 		expect(implement?.prompt.startsWith(`${memory(1)}Implement this plan`)).toBe(true);
 
 		expect(review?.prompt.startsWith(`${memory(2)}Perform a deep code quality audit`)).toBe(true);
@@ -214,17 +212,17 @@ describe("workflows ship", () => {
 		expect(run.model.find("review", 1)?.prompt.startsWith(`${memory(4)}Perform a deep code quality audit`)).toBe(true);
 
 		// Only the first prompt of a session gets the memory.
-		expect(handoff?.prompt).not.toContain("## memory");
+		expect(findings?.prompt).not.toContain("## memory");
 
 		expect(run.model.find("judge")?.prompt.startsWith("## Vocabulary")).toBe(true);
 		expect(research?.prompt).toMatch(
 			/^Research the codebase[\s\S]*work item\.\n\n## item\n# Fix the README typo\n\nThe README says wrold\.$/,
 		);
 		expect(plan?.prompt).toMatch(
-			/^Plan this change\.\n[\s\S]*ambiguity\.\n\n## item\n# Fix the README typo\n\nThe README says wrold\.\n\n## research\nSummary: README\.md:1 says wrold\.$/,
+			/^Plan this change\.\n[\s\S]*ambiguity\.\n\n## item\n# Fix the README typo\n\nThe README says wrold\.\n\n## research\nSummary: README\.md:1 says wrold\.\n\nWhen you are done, answer with respond: text is the plan contract \(the brief\) as you wrote it, /,
 		);
 		expect(implement?.prompt).toMatch(
-			/AGENTS\.md` or the lockfile gives\.\n\nReport what changed and what is unfinished\.\n\n## plan\nHandoff 1: /,
+			/AGENTS\.md` or the lockfile gives\.\n\nReport what changed and what is unfinished\.\n\n## item\n# Fix the README typo\n\nThe README says wrold\.\n\n## research\nSummary: README\.md:1 says wrold\.\n\n## plan\nProblem: README\.md says wrold\.\n\nWhen you are done/,
 		);
 		const patch = join(runs(), run.id ?? "", "round-1.patch");
 		expect(review?.prompt).toContain(`\n\n## change\n${patch}\n\n## reply\nI fixed the typo in README.md.`);
@@ -237,13 +235,12 @@ describe("workflows ship", () => {
 		expect(run.model.find("review", 1)?.prompt).toContain(
 			`-fix.patch\n\n## scope\nReview the fix patch, round-2-fix.patch. The code of the earlier rounds is settled. `,
 		);
-		expect(planned?.prompt).toMatch(
-			/^Write a handoff document[\s\S]*information\.\n\nWhen you are done, answer with respond: text /,
+		expect(findings?.prompt).toMatch(
+			/^Give every finding of your review, each with its fix\. The next round fixes all of them\.\n\nWhen you are done, answer with respond: text is the findings, each with its fix, and notes are what your review checked and found sound, [\s\S]* Do not repeat the findings in the notes\./,
 		);
-		expect(handoff?.prompt).toMatch(
-			/^Write a handoff document[\s\S]*\n\nGive every finding of your review, each with its fix\. The next round fixes all of them\.\n\nWhen you are done, answer with respond: text is the document, and notes are what your review checked and found sound, [\s\S]* Do not repeat the findings: the document gives them\./,
+		expect(run.model.find("implement", 1)?.prompt).toMatch(
+			/## plan\nProblem: README\.md says wrold\.\n\n## findings\nFindings 1: /,
 		);
-		expect(run.model.find("implement", 1)?.prompt).toMatch(/## plan\nHandoff 2: /);
 		expect(run.model.find("review", 1)?.prompt).toContain(
 			`## change\n${patch.replace("round-1", "round-2")}\n${patch.replace("round-1", "round-2-fix")}\n`,
 		);
@@ -313,7 +310,6 @@ export default function ({ events }) {
 		expect(run.model.calls.map((call) => call.kind)).toEqual([
 			"research",
 			"plan",
-			"handoff",
 			"implement",
 			"review",
 			"commit",
@@ -340,7 +336,7 @@ export default function ({ events }) {
 			`blocked Fix the README typo after 1 rounds: ${worktreeOf(run.id)}`,
 			"I found nothing to change.",
 		]);
-		expect(run.model.calls.map((call) => call.kind)).toEqual(["research", "plan", "handoff", "implement", "harvest"]);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["research", "plan", "implement", "harvest"]);
 		expect(git(repo, "branch", "--list", `ship/${run.id}`)).toContain(`ship/${run.id}`);
 		expect(git(worktreeOf(run.id), "rev-parse", "HEAD")).toBe(start);
 	});
@@ -379,7 +375,7 @@ export default function ({ events }) {
 			status: "blocked",
 			rounds: 1,
 			reply: "I found nothing to change.",
-			handoff: "Handoff 1: replace wrold with world in README.md.",
+			handoff: "Problem: README.md says wrold.",
 			memory: NOTES.slice(0, 2),
 		};
 
@@ -506,11 +502,13 @@ export default function ({ events }) {
 		expect(run.stdout).toHaveLength(2);
 		expect(run.stdout[0]).toBe(`run ${run.id}`);
 		expect(report).toEqual([`stopped Fix the README typo after 2 rounds: ${worktreeOf(run.id)}`]);
-		expect(result.handoff).toBe("Handoff 2: replace wrold with world in README.md.");
+		expect(result.handoff).toBe(
+			"Problem: README.md says wrold.\n\n## findings\nFindings 1: replace wrold with world in README.md.",
+		);
 		expect(run.model.calls.map((call) => call.kind)).toEqual(
 			[
-				["research", "plan", "handoff"],
-				["implement", "summarize", "review", "handoff"],
+				["research", "plan"],
+				["implement", "summarize", "review", "findings"],
 				["implement", "review", "harvest"],
 			].flat(),
 		);
@@ -532,7 +530,7 @@ export default function ({ events }) {
 		expect(result.memory).toEqual([
 			...NOTES.slice(0, 2),
 			`#2 ${cut}`,
-			"#3 reviewer r1: Handoff 2: one word changes.",
+			"#3 reviewer r1: Findings 1: one word changes.",
 			"#4 implementer r2: Implement 2: README.md had wrold.",
 			`#5 ${cut.replace("r1", "r2")}`,
 		]);
@@ -570,20 +568,20 @@ export default function ({ events }) {
 	it("sends a failed turn again on resume, with Pi's retry settings", async () => {
 		const run = await workflows(["ship", "Fix the README typo"], {
 			cwd: repo,
-			script: { edits: [FIXED], failAt: { kind: "handoff", nth: 1 } },
+			script: { edits: [FIXED], failAt: { kind: "plan", nth: 1 } },
 		});
 
 		expect(run.code).toBe(1);
 		expect(run.stderr.at(-2)).toMatch(
 			/^failed Fix the README typo: child run \S+ failed: The \S+ turn was not answered: model_error/,
 		);
-		expect(run.model.calls.map((call) => call.kind)).toEqual(["research", "plan"]);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["research"]);
 
 		const resumed = await workflows(["resume", run.id ?? ""], { cwd: root, script: { edits: [FIXED] } });
 		expect(resumed.code).toBe(0);
 		expect(resumed.stdout).toEqual([`run ${run.id}`, expect.stringMatching(SHIPPED), `branch ${BRANCH}`]);
 		expect(resumed.model.calls.map((call) => call.kind)).toEqual([
-			"handoff",
+			"plan",
 			"implement",
 			"review",
 			"commit",
@@ -595,11 +593,11 @@ export default function ({ events }) {
 	it("uses the retry settings of Pi's settings, not those of the project", async () => {
 		await mkdir(join(repo, ".pi"));
 		await writeFile(join(repo, ".pi", "settings.json"), JSON.stringify({ retry: { enabled: true, baseDelayMs: 1 } }));
-		const script = { edits: [FIXED], failAt: { kind: "handoff", nth: 1 } } as const;
+		const script = { edits: [FIXED], failAt: { kind: "plan", nth: 1 } } as const;
 
 		const project = await workflows(["ship", "Fix the README typo"], { cwd: repo, script });
 		expect(project.code).toBe(1);
-		expect(project.model.calls.map((call) => call.kind)).toEqual(["research", "plan"]);
+		expect(project.model.calls.map((call) => call.kind)).toEqual(["research"]);
 
 		await piSettings(root, [], { retry: { enabled: true, baseDelayMs: 1 } });
 		const user = await workflows(["ship", "Fix the README typo"], { cwd: repo, script });
@@ -846,7 +844,7 @@ export default function ({ events }) {
 		expect(run.model.find("plan")?.prompt).toMatch(
 			/^Plan this change\. MARKER\n\n## item\nFix the README typo\n\n## research\n/,
 		);
-		expect(run.model.find("handoff")?.prompt).toMatch(/^Write a handoff document/);
+		expect(run.model.find("research")?.prompt).toMatch(/^Research the codebase/);
 	});
 
 	it("uses the agents table and prompts of the project folder", async () => {
@@ -880,7 +878,7 @@ export default function ({ events }) {
 		expect(run.model.find("plan")?.prompt).toMatch(
 			/^Plan this change\.[\s\S]*\n\nAlso keep the house rules\. AFTER\n\n## item\nFix the README typo\n/,
 		);
-		expect(run.model.find("handoff")?.prompt).not.toMatch(/AFTER/);
+		expect(run.model.find("research")?.prompt).not.toMatch(/AFTER/);
 	});
 
 	it("adds the text of a project prompts/<name>.after.md to the project prompts/<name>.md", async () => {
@@ -1072,7 +1070,7 @@ describe("pastRuns", () => {
 
 		const failed = await workflows(["ship", "Fix it"], {
 			cwd: repo,
-			script: { edits: [FIXED], failAt: { kind: "handoff", nth: 1 } },
+			script: { edits: [FIXED], failAt: { kind: "plan", nth: 1 } },
 		});
 
 		expect(failed.code).toBe(1);
@@ -1225,7 +1223,7 @@ describe("workflows show", () => {
 				],
 			],
 			[`${rpiId}/s1`, asks("researcher", 1)],
-			[`${rpiId}/s2`, [...remembering("planner", 2), memo]],
+			[`${rpiId}/s2`, [...remembering("planner", 1), memo]],
 			[
 				`${rpiId}/s3`,
 				[
@@ -1351,7 +1349,7 @@ describe("workflows show", () => {
 			conversation,
 			model: { provider: "anthropic", model: "claude-opus-5-5", thinking: "medium" },
 		});
-		expect(asked).toMatchObject({ end: { result: "Problem: README.md says wrold." } });
+		expect(asked).toMatchObject({ end: { result: { text: "Problem: README.md says wrold." } } });
 		expect(added).toMatchObject({ phase: null });
 		expect(added?.args).toEqual({ cmd: ["git", "add", "-A"], check: true });
 	});
@@ -1359,7 +1357,7 @@ describe("workflows show", () => {
 
 describe("workflows show --pick", () => {
 	it("picks the agent of each step of a ship run, not the summarizer of its memory", async () => {
-		// The memory asks to compress after the handoff note of the planner, so a summarizer runs in `plan`.
+		// The memory asks to compress after the note of the planner, so a summarizer runs in `plan`.
 		await writeFile(join(root, "home", ".optmem", "compress"), "1");
 
 		const run = await workflows(["ship", "--repo", ".", "Fix the README typo"], {
@@ -1499,7 +1497,7 @@ describe("workflows resume of ship runs", () => {
 
 		expect(first.code).toBe(130);
 		expect(first.stderr.at(-1)).toBe(detached(first.id));
-		expect(first.model.calls.map((call) => call.kind)).toEqual(["research", "plan", "handoff"]);
+		expect(first.model.calls.map((call) => call.kind)).toEqual(["research", "plan"]);
 
 		await writeFile(join(repo, "item.md"), "# Something else\n");
 		await writeFile(join(repo, "README.md"), "changed on main\n");
@@ -1522,7 +1520,7 @@ describe("workflows resume of ship runs", () => {
 			"  judge 0.83",
 		]);
 		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["implement", "review", "commit", "judge", "harvest"]);
-		expect(resumed.model.find("implement")?.prompt).toContain("## plan\nHandoff 1: ");
+		expect(resumed.model.find("implement")?.prompt).toContain("## plan\nProblem: README.md says wrold.");
 		expect(resumed.model.find("implement")?.prompt.startsWith(`${memory(1)}Implement this plan`)).toBe(true);
 		const worktree = worktreeOf(first.id);
 		expect(git(worktree, "rev-parse", "HEAD^")).toBe(start);
@@ -1598,19 +1596,24 @@ describe("workflows resume of ship runs", () => {
 
 		const first = await workflows(["ship", "item.md"], {
 			cwd: repo,
-			script: { interruptAt: { kind: "handoff", nth: 1 } },
+			script: { edits: [FIXED], verdicts: ["FIX"], interruptAt: { kind: "findings", nth: 1 } },
 		});
 
 		expect(first.code).toBe(130);
 
-		const resumed = await workflows(["resume", first.id ?? ""], { cwd: root, script: { edits: [FIXED] } });
+		const resumed = await workflows(["resume", first.id ?? ""], {
+			cwd: root,
+			script: { edits: [`${FIXED}More.\n`], verdicts: ["SHIP"] },
+		});
+
 		expect(resumed.code).toBe(0);
 		// The step of the interrupted session comes again before the steps after it.
 		expect(resumed.stderr).toEqual([
-			"plan",
-			"implement",
-			"  +1 -1 in 1 file",
 			"round 1/3: review",
+			"  FIX",
+			"round 2/3: implement",
+			"  +1 -0 in 1 file",
+			"round 2/3: review",
 			"  SHIP",
 			expect.stringMatching(/^commit [0-9a-f]+ fix: correct the README typo$/),
 			"judge",
@@ -1667,7 +1670,7 @@ describe("workflows resume of ship runs", () => {
 		while (running(commit)) await new Promise((resolve) => setTimeout(resolve, 10));
 
 		expect(first.code).toBe(130);
-		expect(first.model.calls.map((call) => call.kind)).toEqual(["research", "plan", "handoff", "implement"]);
+		expect(first.model.calls.map((call) => call.kind)).toEqual(["research", "plan", "implement"]);
 		expect(git(worktreeOf(first.id), "log", "--format=%s")).toBe("initial");
 
 		const resumed = await workflows(["resume", first.id ?? ""], { cwd: repo });

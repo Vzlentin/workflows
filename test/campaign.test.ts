@@ -58,7 +58,7 @@ const COMMA = "# Demo\n\nHello, world!\n";
 /** A judge verdict with the score 0. */
 const ZERO = { answers: ["FAIL", ...Array(7).fill("PASS")], findings: ["1 FAIL: the typo stays."] };
 
-const SHIP = ["research", "plan", "handoff", "implement", "review", "commit", "judge"];
+const SHIP = ["research", "plan", "implement", "review", "commit", "judge"];
 
 const THANKS: Commit = {
 	subject: "docs: thank the reader",
@@ -171,13 +171,13 @@ describe("workflows campaign", () => {
 			status: "shipped",
 			findings: PASSING_JUDGE.findings,
 			memory: [
-				"#0 part 1 planner: Handoff 1: one word changes.",
+				"#0 part 1 planner: Plan 1: one word changes.",
 				"#1 part 1 implementer r1: Implement 1: README.md had wrold.",
 			],
 		});
 		// The items share the memory of the campaign.
 		expect(run.model.find("plan", 1)?.prompt).toMatch(
-			/^## memory\n#0 part 1 planner: Handoff 1: [^\n]*\n#1 part 1 implementer r1: [^\n]*\n\nPlan this change\./,
+			/^## memory\n#0 part 1 planner: Plan 1: [^\n]*\n#1 part 1 implementer r1: [^\n]*\n\nPlan this change\./,
 		);
 		expect(progressOf(run.stderr)).toEqual([
 			"✓ split",
@@ -936,7 +936,7 @@ describe("workflows campaign", () => {
 		expect(await readFile(join(worktree, "README.md"), "utf8")).toBe(FIXED);
 		expect(await readFile(join(runs(), run.id ?? "", "item-2", "round-1.patch"), "utf8")).toContain("+Thanks.");
 		const rundown = run.model.find("rundown")?.prompt;
-		expect(rundown).toContain("## handoff\nHandoff 2:");
+		expect(rundown).toContain("## handoff\nProblem: README.md says wrold.");
 		expect(rundown).toContain(
 			`## shipped\n${JSON.stringify([{ item: FIRST, commit: git(worktree, "rev-parse", "--short", "HEAD"), divergence: "none" }])}`,
 		);
