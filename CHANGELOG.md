@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.8.0](https://github.com/Vzlentin/workflows/compare/v0.7.0...v0.8.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* drop OptMem from the run memory and delete the optimize workflow
+* deliver the results of runs through the harness host
+
+### Features
+
+* rebase a branch that is behind main in workflows land ([4107e36](https://github.com/Vzlentin/workflows/commit/4107e365d8a4948eb4a543782438c6a2fc0fcded))
+* run a run that serves a work item in the repository of the item ([c0fc21f](https://github.com/Vzlentin/workflows/commit/c0fc21f35b818d831f0e7d6770b215eda3935613))
+
+
+### Bug Fixes
+
+* **campaign:** give the first judge's findings to the thermoloop, clean the run worktree after a reset, and refuse micro-splits ([82a8fb4](https://github.com/Vzlentin/workflows/commit/82a8fb4b750df978302870c7e84fd315bcbb0758))
+* **cli:** refuse an item run with no repository outside Git ([6a0281d](https://github.com/Vzlentin/workflows/commit/6a0281dc21dd194279182b2b1d6a5a41722ba345))
+* deliver the results of runs through the harness host ([d56859a](https://github.com/Vzlentin/workflows/commit/d56859af7f2316e5c3a3ab155eb79208ae3f51af))
+* drop the skew procedure from the host refusals ([77e0f0a](https://github.com/Vzlentin/workflows/commit/77e0f0a50f2f8ff3faed5b3e05d63d5fa9ff4009))
+* **judge:** reject a change on any FAIL, and keep the divergence a report line ([1b24578](https://github.com/Vzlentin/workflows/commit/1b245783d145d940748777fa017d1698b4710778))
+* **land:** parse CI JSON with node, rebase in a per-run worktree, and run a pre-land hook ([37fb753](https://github.com/Vzlentin/workflows/commit/37fb753b3f3275e47ef5d4fa133a970ade2208ab))
+* **pi:** accept unstarted runs in the `/workflows` command ([b2e2c1d](https://github.com/Vzlentin/workflows/commit/b2e2c1d3954b2846c5cfef19edc3a1c28d22bf47))
+* **thermoloop:** add ESCALATE, keep the final-round findings, and require quoted evidence in reviews ([b6c7c64](https://github.com/Vzlentin/workflows/commit/b6c7c64dd6a5c94e00f61b6b3248e6cf30614505))
+* **workflows:** pass the plan contract, the item and the research to implement, and keep the plan across review rounds ([a4bbd1e](https://github.com/Vzlentin/workflows/commit/a4bbd1e3c7abb7d744d0aa9e017cba576d044f36))
+* write the run ID of each lesson evidence in the script ([89a333d](https://github.com/Vzlentin/workflows/commit/89a333daf78c3234ef39b2119ab63d9b8e39007a))
+
+
+### Code Refactoring
+
+* drop OptMem from the run memory and delete the optimize workflow ([a2903e3](https://github.com/Vzlentin/workflows/commit/a2903e3a2da35bfdf9d88d262480f4b92729964a))
+
 ## [0.7.0](https://github.com/Vzlentin/workflows/compare/v0.6.1...v0.7.0) (2026-11-30)
 
 
