@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/Vzlentin/workflows/compare/v0.8.0...v0.8.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **deps:** bump @earendil-works/* to 1.9.0 and use harness ^0.8.1 ([51bd682](https://github.com/Vzlentin/workflows/commit/51bd682e4eb9029d8dd5b12860cebf963e103b1f))
+
 ## [0.8.0](https://github.com/Vzlentin/workflows/compare/v0.7.0...v0.8.0) (2026-12-10)
 
 
