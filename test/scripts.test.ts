@@ -3092,7 +3092,7 @@ return [one.reply, two.reply].join(", ")`,
 			"judge: Judge a change (the current branch, a PR, a ref or a range) against its intent with the fixed rubric.",
 			"land: Land a change (a branch, a PR number or a run ID) on main: rebase its branch onto main when it is behind, push its branch, wait for its CI, fast-forward main, push main, and sweep the branch.",
 			"rpi: Research, plan and implement one work item, and commit it on a new branch.",
-			"ship: Ship one work item onto a new branch: research, plan, implement, review rounds, one squashed commit, and judge.",
+			"ship: Ship one work item onto a new branch: research and plan (not with direct), implement, review rounds, one squashed commit, and judge (not with judge false).",
 			"thermoloop: Review a change (the current branch, a PR, a ref or a range), and fix it in rounds until the reviewer answers SHIP.",
 			"plain",
 		]);
@@ -3104,7 +3104,7 @@ return [one.reply, two.reply].join(", ")`,
 		const ship = await workflows(["ship", "--help"], { cwd: root });
 		expect([ship.code, ship.stdout[0]]).toEqual([
 			0,
-			"usage: workflows ship [--rounds <n>] [--repo <repository>, none when --serves item:<id> gives it] [--base <branch>] [--branch <name>] [--prompts <folder>] [--agents <name>=<provider/id>:<thinking>,...] [--serves <label>, such as item:<id>] [<item.md> | <text>] [--background] [--json]",
+			"usage: workflows ship [--rounds <n>] [--direct] [--judge] [--repo <repository>, none when --serves item:<id> gives it] [--base <branch>] [--branch <name>] [--prompts <folder>] [--agents <name>=<provider/id>:<thinking>,...] [--serves <label>, such as item:<id>] [<item.md> | <text>] [--background] [--json]",
 		]);
 		const own = await workflows(["count.js", "--help"], { cwd: root });
 		expect(own.stdout).toEqual([

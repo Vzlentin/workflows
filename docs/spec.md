@@ -47,6 +47,7 @@ workflows ship "Fix the README typo"
 echo "Fix the README typo" | workflows ship
 workflows ship --repo calibre plan.md
 workflows ship --repo owner/calibre --base develop plan.md
+workflows ship --direct "Fix the README typo"
 ```
 
 The work item comes from one argument or from stdin:
@@ -61,6 +62,11 @@ The work item comes from one argument or from stdin:
 A work item without a non-empty line fails before the run starts. `--base` defaults to `main` and `--rounds`
 defaults to 3. `--branch <name>` gives the name of the run's branch: see
 [Branch name](#branch-name).
+
+`--direct` (`direct`, default false) skips the research and plan turns: the run implements the work item as its
+plan. `judge` (default true) runs the judge on the squashed commit; with `judge: false`, the run has no judge. The
+command line cannot set `judge` to false, because a boolean flag has no `--no-<flag>` form: only a script that runs
+`run("ship", { judge: false })` can.
 
 `--prompts <folder>`, relative to the current directory, gives prompts for this run: each `<name>.md` in the folder
 replaces the package prompt `prompts/<name>.md`, in the same template format, and each `<name>.after.md` adds its
@@ -77,7 +83,8 @@ authenticated user, and `owner/calibre` names the owner. A run that serves a wor
 
 The command prints `run <run-id>`, then the progress steps of its child runs on stderr as each one starts: `research`,
 `plan` and `implement` of the [rpi](#rpi) child run, `round <n>/<rounds>: review` and `round <n>/<rounds>: implement`
-of the [thermoloop](#thermoloop) child run, and `judge` of the [judge](#judge) child run. Ship has no steps of its own.
+of the [thermoloop](#thermoloop) child run, and `judge` of the [judge](#judge) child run. Ship has no steps of its own,
+except with `--direct`: then ship shows its own `implement` step in place of the steps of `rpi`.
 See [Progress](#progress) for how the steps show. A resume prints the phase line of the first call that runs, such as
 a turn or a Git step, and the lines after it.
 
@@ -101,6 +108,11 @@ unchanged. Ship does not push and does not open a pull request.
 
 The run starts the child run `rpi` in the worktree with the work item and the start commit: see [RPI](#rpi). When
 it is blocked, the run prints `blocked <subject> after 1 rounds: <worktree>` and the implementer's reply, and exits 1.
+With `--direct`, the run starts the child run `implement` in place of `rpi`, with the work item as the plan, round 1,
+the start commit, the subject of the work item as the commit message and the memory `ref`, and no `item` and no
+`research`: see [Implement](#implement). The plan that the thermoloop gets is then the work item. A blocked implement
+ends the run as a blocked `rpi` does, with `blocked <subject> after 1 rounds: <worktree>`, the implementer's reply,
+the handoff of the work item, and exit 1.
 Then it starts the child run `thermoloop` in the worktree, with the work item, `--rounds`, the start commit, and the
 plan and the reply of `rpi`: see [Thermoloop](#thermoloop). The thermoloop writes its patches in the run directory
 of ship. When the thermoloop is blocked, the run prints `blocked <subject> after <n> rounds: <worktree>` and the
@@ -171,6 +183,11 @@ the line `commit message failed on ...` when the message turn failed, then the l
 [Branch name](#branch-name). It exits 0 when `shipped`, and 1 when `rejected`, which keeps the squashed commit, the
 branch and the worktree.
 
+With `judge: false`, the run does not start the child run `judge` after the squash. Its status is `shipped`, and the
+command prints `shipped <subject> in <n> rounds, <commit>`, with no judge score, then the same lines, and exits 0. The
+result has `status`, `rounds`, `head`, `subject`, `change`, `memory` and, when the run is not a campaign part, `lessons`,
+and no `score`, `answers`, `findings` or `divergence`.
+
 The result of the run, which `--json` prints, has `status` and `rounds`; `head`, `subject`, the subject of the
 squashed commit, when `shipped` or `rejected`; `change`, the main checkout and the branch that the worktree ends on, for
 every status, as [Branch name](#branch-name) gives it; `score`, `answers`, the eight answers in question order, and `findings`, the finding
@@ -228,7 +245,8 @@ are not committed fails with `the checkout has changes that are not committed; c
 session, and `start` is `HEAD`. As a child run, it also takes `overlay`: see [Child runs](#child-runs).
 
 The `implementer` session gets the `implement` prompt, after the notes of the memory, with the sections `item`,
-`research`, `plan` and `findings` in this order, each one only when it is not empty, and gives its report and notes. With `item` and no `--message`, the answer rule also asks for `subject`, the commit subject of the
+`research`, `plan` and `findings` in this order, each one only when it is not empty, and with no `item` section when
+`item` is the plan text, so that the plan comes once. It gives its report and notes. With `item` and no `--message`, the answer rule also asks for `subject`, the commit subject of the
 change as a Conventional Commit, and `body`, what the change fixed and why. The commit message is then the subject when
 it is one line of the form `<type>[(<scope>)][!]: <text>`, else the subject of `item` when it has that form, else
 `fix: <subject of item>` with its first letter in lower case, followed by an empty line and the trimmed body when the
@@ -2146,7 +2164,7 @@ store and calls no model.
   implement   implement
   judge       judge
   rpi         research ─ plan ─ implement
-  ship        research ─ plan ─ implement ─ review, in rounds ─ judge
+  ship        if not direct: research ─ if not direct: plan ─ implement ─ review, in rounds ─ if judge: judge
   thermoloop  review ─ fix, in rounds
   ```
 

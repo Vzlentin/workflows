@@ -30,11 +30,11 @@ function loop(label: string, steps: [OutlineStep, ...OutlineStep[]]): OutlineSte
 /** The outline that each package script declares. */
 const OUTLINES = {
 	ship: [
-		agent("researcher", "research"),
-		agent("planner", "plan"),
+		agent("researcher", "if not direct: research"),
+		agent("planner", "if not direct: plan"),
 		run("implement", "implement"),
 		loop("review, in rounds", [agent("reviewer", "review"), run("implement", "fix")]),
-		run("judge", "judge"),
+		run("judge", "if judge: judge"),
 	],
 	campaign: [
 		agent("planner", "split"),
@@ -59,7 +59,7 @@ const PACKAGE_LINES = [
 	"judge       judge",
 	"land",
 	"rpi         research ─ plan ─ implement",
-	"ship        research ─ plan ─ implement ─ review, in rounds ─ judge",
+	"ship        if not direct: research ─ if not direct: plan ─ implement ─ review, in rounds ─ if judge: judge",
 	"thermoloop  review ─ fix, in rounds",
 ];
 
@@ -209,16 +209,18 @@ describe("workflows outline", () => {
 			{
 				workflow: "ship",
 				description:
-					"Ship one work item onto a new branch: research, plan, implement, review rounds, one squashed commit, and judge.",
+					"Ship one work item onto a new branch: research and plan (not with direct), implement, review rounds, one squashed commit, and judge (not with judge false).",
 				args: {
 					item: { type: "text", positional: true, label: "work item", required: true },
 					rounds: { type: "number", default: 3 },
+					direct: { type: "boolean", default: false },
+					judge: { type: "boolean", default: true },
 				},
 				placement: "worktree",
 				exit: { shipped: 0, rejected: 1, blocked: 1, stopped: 1, escalated: 1 },
 				outline: OUTLINES.ship,
 				usage:
-					"workflows ship [--rounds <n>] [--repo <repository>, none when --serves item:<id> gives it] [--base <branch>] [--branch <name>] [--prompts <folder>] [--agents <name>=<provider/id>:<thinking>,...] [--serves <label>, such as item:<id>] [<item.md> | <text>] [--background] [--json]",
+					"workflows ship [--rounds <n>] [--direct] [--judge] [--repo <repository>, none when --serves item:<id> gives it] [--base <branch>] [--branch <name>] [--prompts <folder>] [--agents <name>=<provider/id>:<thinking>,...] [--serves <label>, such as item:<id>] [<item.md> | <text>] [--background] [--json]",
 			},
 		]);
 		expect(entries.every((entry) => Value.Check(CATALOG_ENTRY, entry))).toBe(true);

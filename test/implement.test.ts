@@ -58,6 +58,22 @@ describe("workflows implement", () => {
 		);
 	});
 
+	it("gives the plan once when the item is the plan or when there is no item", async () => {
+		const count = (prompt: string | undefined) => prompt?.split(PLAN).length ?? 0;
+
+		const same = await workflows(["implement", "--item", PLAN, PLAN], { cwd: repo, script: { edits: [FIXED] } });
+		expect(same.code).toBe(0);
+		const prompt = same.model.find("implement")?.prompt;
+		expect(count(prompt) - 1).toBe(1);
+		expect(prompt).not.toContain("## item");
+		expect(prompt).toContain(`\n\n## plan\n${PLAN}`);
+
+		git(repo, "reset", "-q", "--hard", start);
+		const alone = await workflows(["implement", PLAN], { cwd: repo, script: { edits: [FIXED] } });
+		expect(alone.code).toBe(0);
+		expect(count(alone.model.find("implement")?.prompt) - 1).toBe(1);
+	});
+
 	it("is blocked when the plan leads to no change", async () => {
 		const run = await workflows(["implement", "--json", PLAN], { cwd: repo });
 

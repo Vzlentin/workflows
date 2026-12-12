@@ -359,6 +359,59 @@ export default function ({ events }) {
 		expect(git(worktreeOf(run.id), "rev-parse", "HEAD")).toBe(start);
 	});
 
+	it("ships with --direct with no research or plan turn, and gives the implementer the item once as its plan", async () => {
+		const run = await workflows(["ship", "--direct", "--json", "Fix the README typo"], {
+			cwd: repo,
+			script: { edits: [FIXED] },
+		});
+
+		expect(run.code).toBe(0);
+		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
+		expect(result).toMatchObject({ status: "shipped", rounds: 1 });
+		expect(report[0]).toMatch(SHIPPED);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["implement", "review", "commit", "judge", "harvest"]);
+		const prompt = run.model.find("implement")?.prompt ?? "";
+		expect(prompt.split("Fix the README typo")).toHaveLength(2);
+		expect(prompt).toContain("\n\n## plan\nFix the README typo");
+		expect(progressOf(run.stderr).slice(0, 2)).toEqual(["✓ implement", "  +1 -1 in 1 file"]);
+	});
+
+	it("blocks a --direct ship whose implement changes nothing, after 1 rounds", async () => {
+		const run = await workflows(["ship", "--direct", "Fix the README typo"], { cwd: repo, script: { edits: [] } });
+
+		expect(run.code).toBe(1);
+		expect(run.stdout).toEqual([
+			`run ${run.id}`,
+			`blocked Fix the README typo after 1 rounds: ${worktreeOf(run.id)}`,
+			"I found nothing to change.",
+		]);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["implement", "harvest"]);
+	});
+
+	it("ships with judge false with no judge turn, and a report line with no judge score", async () => {
+		const scripts = join(repo, ".workflows", "scripts");
+		await mkdir(scripts, { recursive: true });
+		await writeFile(
+			join(scripts, "caller.js"),
+			'export const meta = { exit: { shipped: 0 } }\nconst { runId: _runId, ...result } = await run("ship", { item: "Fix the README typo", repo: ".", judge: false })\nreturn result',
+		);
+		git(repo, "add", ".workflows");
+		git(repo, "commit", "-qm", "caller");
+		const run = await workflows(["caller", "--json"], { cwd: repo, script: { edits: [FIXED] } });
+
+		expect(run.code).toBe(0);
+		const { value: result } = JSON.parse(run.stdout[1] ?? "");
+		expect(result).toMatchObject({
+			status: "shipped",
+			rounds: 1,
+			head: expect.stringMatching(/^[0-9a-f]+$/),
+			subject: "fix: correct the README typo",
+		});
+		expect(result).not.toHaveProperty("score");
+		expect(result.report[0]).toBe(`shipped Fix the README typo in 1 rounds, ${result.head}`);
+		expect(run.model.calls.map((call) => call.kind)).not.toContain("judge");
+	});
+
 	it("ends escalated with exit 1 when the reviewer escalates, with the reason and the findings, and no commit turn or judge", async () => {
 		const run = await workflows(["ship", "--json", "Fix the README typo"], {
 			cwd: repo,
