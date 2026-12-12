@@ -356,20 +356,39 @@ export default function ({ events }) {
 		expect(git(worktreeOf(run.id), "rev-parse", "HEAD")).toBe(start);
 	});
 
-	it("ships with --direct with no research or plan turn, and gives the implementer the item once as its plan", async () => {
+	it("ships with --direct with no research or plan turn, and gives each prompt the item once", async () => {
 		const run = await workflows(["ship", "--direct", "--json", "Fix the README typo"], {
 			cwd: repo,
-			script: { edits: [FIXED] },
+			script: { edits: [FIXED, `${FIXED}Thanks.\n`], verdicts: ["FIX", "SHIP"] },
 		});
 
 		expect(run.code).toBe(0);
 		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
-		expect(result).toMatchObject({ status: "shipped", rounds: 1 });
+		expect(result).toMatchObject({ status: "shipped", rounds: 2 });
 		expect(report[0]).toMatch(SHIPPED);
-		expect(run.model.calls.map((call) => call.kind)).toEqual(["implement", "review", "commit", "judge"]);
-		const prompt = run.model.find("implement")?.prompt ?? "";
-		expect(prompt.split("Fix the README typo")).toHaveLength(2);
-		expect(prompt).toContain("\n\n## plan\nFix the README typo");
+		expect(run.model.calls.map((call) => call.kind)).toEqual([
+			"implement",
+			"review",
+			"findings",
+			"implement",
+			"review",
+			"commit",
+			"judge",
+		]);
+		const once = (prompt: string | undefined) => (prompt ?? "").split("Fix the README typo").length - 1;
+		const first = run.model.find("implement")?.prompt;
+		expect(once(first)).toBe(1);
+		expect(first).toContain("\n\n## plan\nFix the README typo");
+
+		for (const prompt of [run.model.find("review")?.prompt, run.model.find("review", 1)?.prompt]) {
+			expect(once(prompt)).toBe(1);
+			expect(prompt).not.toContain("## plan");
+		}
+
+		const fix = run.model.find("implement", 1)?.prompt;
+		expect(once(fix)).toBe(1);
+		expect(fix).toContain("\n\n## item\nFix the README typo");
+		expect(fix).not.toContain("## plan");
 		expect(progressOf(run.stderr).slice(0, 2)).toEqual(["✓ implement", "  +1 -1 in 1 file"]);
 	});
 

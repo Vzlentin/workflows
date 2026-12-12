@@ -111,7 +111,7 @@ The run starts the child run `rpi` in the worktree with the work item and the st
 it is blocked, the run prints `blocked <subject> after 1 rounds: <worktree>` and the implementer's reply, and exits 1.
 With `--direct`, the run starts the child run `implement` in place of `rpi`, with the work item as the plan, round 1,
 the start commit, the subject of the work item as the commit message and the memory `ref`, and no `item` and no
-`research`: see [Implement](#implement). The plan that the thermoloop gets is then the work item. A blocked implement
+`research`: see [Implement](#implement). The thermoloop then gets no plan, and its reviews and fix rounds use the work item. A blocked implement
 ends the run as a blocked `rpi` does, with `blocked <subject> after 1 rounds: <worktree>`, the implementer's reply,
 the handoff of the work item, and exit 1.
 Then it starts the child run `thermoloop` in the worktree, with the work item, `--rounds`, the start commit, and the

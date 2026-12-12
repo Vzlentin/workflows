@@ -55,8 +55,8 @@ const unshipped = ({ status, rounds, reply, handoff, findings, reason, memory })
 
 const notes = await memory(args.memory)
 
-// One implement round with the item as the plan, in the form of an rpi result: a blocked implement gets the rounds and
-// the handoff that a blocked rpi gives.
+// One implement round with the item as the plan, in the form of an rpi result with no plan, so the thermoloop uses only
+// the item: a blocked implement gets the rounds and the handoff that a blocked rpi gives.
 async function implementItem() {
 	phase("implement")
 
@@ -68,7 +68,7 @@ async function implementItem() {
 		memory: notes.ref,
 	})
 
-	return status === "implemented" ? { status, plan: item, reply } : { status, rounds: 1, reply, handoff: item, memory: lines }
+	return status === "implemented" ? { status, plan: "", reply } : { status, rounds: 1, reply, handoff: item, memory: lines }
 }
 
 const built = direct ? await implementItem() : await run("rpi", { item, start, memory: notes.ref })
