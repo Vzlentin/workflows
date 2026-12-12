@@ -238,19 +238,29 @@ describe("workflows ship", () => {
 			"Give the evidence of each finding: its `path:line`, and the text of that line quoted exactly as it is in the code.",
 		);
 		expect(review?.prompt).not.toContain("Do not reopen a choice");
-		// From round 2, the review covers only the last fix.
-		expect(review?.prompt).not.toContain("## scope");
-		expect(run.model.find("review", 1)?.prompt).toContain(
-			`-fix.patch\n\n## scope\nReview the fix patch, round-2-fix.patch. The code of the earlier rounds is settled. `,
+		// Round 1 checks completeness, then correctness, then structure, and numbers its findings.
+		expect(review?.prompt).toContain(
+			"## scope\nCheck the change in this order, before the order of the Output section: (1) completeness against the work item and the intent, (2) correctness: bugs, and test proof that can fail when the behavior breaks, not a tautological test, (3) structural simplification by the Standards. Number the findings F1..Fn.\n\nWhen you are done",
 		);
+		expect(review?.prompt).not.toContain("\n## findings\n");
+		// From round 2, the review gets the full change from the start, the ledger of the last FIX review and the reply,
+		// with the taste closed and a contested rebuttal escalated.
+		const second = join(runs(), run.id ?? "", "round-2.patch");
+		expect(run.model.find("review", 1)?.prompt).toContain(
+			`\n\n## change\n${second}\n\n## findings\nFindings 1: replace wrold with world in README.md.\n\n## reply\nI fixed the typo in README.md.\n\n## scope\nReview the full change from the start commit, round-2.patch, against the findings of the earlier review (F1..Fn) and the reply. Structural taste is closed after round 1: do not report a new structural or style finding. Answer FIX only for (a) an Fi of the findings that is not resolved, (b) a concrete bug or regression anywhere in the change, with its file:line evidence or a failing repro or test, or (c) a requirement of the work item that is not built. An Fi that is not resolved keeps its number, and a new finding takes the next number. When the reply rebuts a finding with file:line or test evidence and you still disagree, answer ESCALATE at once, not FIX: no fix round settles a contested rebuttal.\n\nWhen you are done`,
+		);
+		expect(await readFile(second, "utf8")).toContain("-Hello wrold\n+Hello world\n");
+
+		for (const call of run.model.calls) expect(call.prompt).not.toMatch(/fix\.patch|earlier rounds is settled/);
+		expect((await readdir(join(runs(), run.id ?? ""))).filter((name) => name.endsWith(".patch")).sort()).toEqual([
+			"round-1.patch",
+			"round-2.patch",
+		]);
 		expect(findings?.prompt).toMatch(
 			/^Give every finding of your review, each with its fix\. The next round fixes all of them\.\n\nWhen you are done, answer with respond: text is the findings, each with its fix, and notes are what your review checked and found sound, [\s\S]* Do not repeat the findings in the notes\./,
 		);
 		expect(run.model.find("implement", 1)?.prompt).toMatch(
 			/## plan\nProblem: README\.md says wrold\.\n\n## findings\nFindings 1: /,
-		);
-		expect(run.model.find("review", 1)?.prompt).toContain(
-			`## change\n${patch.replace("round-1", "round-2")}\n${patch.replace("round-1", "round-2-fix")}\n`,
 		);
 		expect(run.model.find("judge")?.prompt).toMatch(new RegExp(`## base\\n${start}\\n\\n## head\\n[0-9a-f]{40}$`));
 		expect(run.model.find("commit")?.prompt).toMatch(
@@ -564,7 +574,10 @@ export default function ({ events }) {
 		]);
 		expect(git(worktreeOf(run.id), "log", "--format=%s")).toBe("implementer 2\nimplementer 1\ninitial");
 		expect(run.model.find("review")?.prompt).toContain("round-1.patch");
-		expect(await readFile(join(runs(), run.id ?? "", "round-2-fix.patch"), "utf8")).toContain("+More.");
+		expect(await readFile(join(runs(), run.id ?? "", "round-2.patch"), "utf8")).toMatch(
+			/-Hello wrold\n\+Hello world\n\+More\./,
+		);
+		expect(await readdir(join(runs(), run.id ?? ""))).not.toContain("round-2-fix.patch");
 	});
 
 	it("retries a failed Git step on resume", async () => {

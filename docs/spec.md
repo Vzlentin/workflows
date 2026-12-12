@@ -329,7 +329,7 @@ session.
 Each round reviews the change, and on FIX the reviewer's findings are implemented, with the plan, as the next round. So each round
 has the step `round <n>/<rounds>: review`, after `round <n>/<rounds>: implement` from round 2.
 `ship` gives the script `start`, the commit that the change starts from, and `item`, so the script does none of the
-steps above, and `plan` and `reply` from `rpi`: every review and fix round gets the plan, and the first review gets the reply. It also gives `memory`, the `ref` of its run memory.
+steps above, and `plan` and `reply` from `rpi`: every review and fix round gets the plan, and every review gets the reply of the last round. It also gives `memory`, the `ref` of its run memory.
 After a rejected campaign judge, `campaign` gives `start`, `item` (the goal), `rounds`, `memory` and `judged` (the
 findings and the divergence of that judge). It gives no `patches`, so the round patches go into the run directory of
 the thermoloop. `judged` is also the option `--judged`.
@@ -346,19 +346,30 @@ caller gave (the same in every round, empty without a caller), the findings of t
 The implement step logs the size of the round's change, `+<insertions> -<deletions> in <n> file(s)` or `no new
 changes`, and the review step logs `SHIP`, `FIX` or `ESCALATE`. The review session gets the work item, the plan that the
 caller gave (none without a caller), the implementer's reply of the last round (none in round 1 without a caller), the
-`judged` that the caller gave as a `## judged` section in round 1 only (none when empty), and the paths of
-the round's patches in the run directory, or in the `patches` folder that `ship` gives: `round-<n>.patch` from the start
-commit, and from round 2 `round-<n>-fix.patch` from the previous round. From round 2, the prompt also gets a `## scope`
-section: the review covers only the fix patch, and a finding is a part of the plan that is not done, a problem that the
-fix added, or a reproduced bug, so the rounds end. The review prompt asks for the `path:line` of each finding with the
+`judged` that the caller gave as a `## judged` section in round 1 only (none when empty), and in `## change` the
+path of the round's patch in the run directory, or in the `patches` folder that `ship` gives: `round-<n>.patch`, the
+full change from the start commit to `HEAD`. Every round reviews that full change. From round 2, the prompt also gets
+a `## findings` section, the ledger: the findings of the last FIX review. Every prompt gets a `## scope` section with
+the rules of its round, which `thermoloop.js` gives:
+
+- Round 1 checks, in this order: (1) completeness against the work item and the intent, (2) correctness, bugs, and
+  test proof that can fail when the behavior breaks, not a tautological test, (3) structural simplification. It
+  numbers its findings `F1..Fn`.
+- From round 2, structural taste is closed. The review answers FIX only for (a) an `Fi` of the ledger that is not
+  resolved, (b) a concrete bug or regression anywhere in the change, with its `file:line` evidence or a failing repro
+  or test, or (c) a requirement of the work item that is not built. An `Fi` that is not resolved keeps its number,
+  and a new finding takes the next number. When the reply rebuts a finding with `file:line` or test evidence and the
+  reviewer still disagrees, the reviewer answers ESCALATE at once, and no fix round runs for it.
+
+The review prompt asks for the `path:line` of each finding with the
 text of that line quoted exactly, and says that cosmetic notes alone are not findings. The review turn ends with SHIP,
 FIX or ESCALATE through `respond`: SHIP when the review has no finding, FIX when it has one or more, ESCALATE when a
 finding needs a decision of a person that the work item and the plan do not give, or a change outside the work item.
 The verdict text says that a cosmetic note alone is not a finding and gets no FIX. On FIX before the last round, a
 second turn of the review session gives every finding with its fix, and the next round fixes all of them. On FIX in the
 last round, and on ESCALATE, the second turn gives every finding with its fix for a person, as no round fixes them; on
-ESCALATE, its answer also has `reason`, the decision or the change outside the work item that a person must give, in
-one line.
+ESCALATE, its answer also has `reason`, the decision or the change outside the work item that a person must give, or
+the contested rebuttal, in one line.
 
 On SHIP, the command prints `approved <subject> in <n> rounds, <commit>` and exits 0. A run that is not approved
 after `--rounds` rounds prints `stopped <subject> after <n> rounds` and the findings of the last review, and exits 1. On
@@ -2569,17 +2580,17 @@ A ship run also has:
 - `repository/`: the clone, for a GitHub repository only
 - `.worktrees/repository/<run-id>/`: the worktree of the clone, for a GitHub repository only. The worktree of a local
   repository is next to that repository: see [The meta block](#meta)
-- `round-<n>.patch`, `round-<n>-fix.patch`: the patches each review got, which its review child run writes there
+- `round-<n>.patch`: the patch each review got, the full change from the start commit, which its review child run writes there
 - `memory/`: the plain store of the run memory
 
 A campaign run has `repository/` and `.worktrees/repository/<run-id>/` in the same way, plus:
 
-- `item-<n>/`: the `round-<n>.patch` and `round-<n>-fix.patch` files of item `n`
+- `item-<n>/`: the `round-<n>.patch` files of item `n`
 - `item-<n>/item.patch`: the whole change of a failed part
 - `memory/`: the plain store of the run memory of every item
 
 An `rpi`, `thermoloop` or `implement` run without a caller has `memory/`, the plain store of its run memory. A
-`thermoloop` run without the `patches` of a caller writes `round-<n>.patch` and `round-<n>-fix.patch` into its own run
+`thermoloop` run without the `patches` of a caller writes `round-<n>.patch` into its own run
 directory.
 
 A child run that `run()` starts is a run directory of its own, next to the caller's, without a `project` file: it is a

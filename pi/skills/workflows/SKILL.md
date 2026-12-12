@@ -168,7 +168,7 @@ commit).
 - The worktree of a local repository is `<parent>/.worktrees/<repository folder>/<runId>`, next to the repository.
   The branch is `<workflow>/<runId>` until a shipped run renames it from its commit subject.
 - The run directory is `${XDG_STATE_HOME:-$HOME/.local/state}/workflows/runs/<runId>`. It holds the patches of each
-  review, `round-<n>.patch` and `round-<n>-fix.patch`, and for a campaign `item-<n>/`.
+  review, `round-<n>.patch`, and for a campaign `item-<n>/`.
 - `land` sweeps the branch that it lands. After a run's branch is merged or fast-forwarded onto `origin/main` in another
   way, run `workflows sweep --yes` (or
   `workflows sweep <branch>|<runId>... --yes` for a branch that went into another pull request or that you drop) to

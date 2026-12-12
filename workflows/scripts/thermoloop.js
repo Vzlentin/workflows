@@ -57,19 +57,29 @@ const VERDICT =
 	"if a finding needs a decision of a person that the work item and the plan do not give, or a change outside the " +
 	"work item. A cosmetic note alone is not a finding: do not answer FIX for it."
 
-// From round 2, the review covers only the last fix, so the rounds end.
+// Round 1 sets the findings ledger. From round 2, structural taste is closed: a finding is an open item of the ledger,
+// a bug, or a missing requirement, and a contested rebuttal goes to a person, so the rounds end.
 const scope = (round) =>
 	round === 1
-		? ""
-		: `Review the fix patch, round-${round}-fix.patch. The code of the earlier rounds is settled. A finding is a ` +
-			"part of the plan that is not done, a problem that the fix added, or a reproduced bug."
+		? "Check the change in this order, before the order of the Output section: (1) completeness against the work " +
+			"item and the intent, (2) correctness: bugs, and test proof that can fail when the behavior breaks, not a " +
+			"tautological test, (3) structural simplification by the Standards. Number the findings F1..Fn."
+		: `Review the full change from the start commit, round-${round}.patch, against the findings of the earlier ` +
+			"review (F1..Fn) and the reply. Structural taste is closed after round 1: do not report a new structural or " +
+			"style finding. Answer FIX only for (a) an Fi of the findings that is not resolved, (b) a concrete bug or " +
+			"regression anywhere in the change, with its file:line evidence or a failing repro or test, or (c) a " +
+			"requirement of the work item that is not built. An Fi that is not resolved keeps its number, and a new " +
+			"finding takes the next number. When the reply rebuts a finding with file:line or test evidence and you still " +
+			"disagree, answer ESCALATE at once, not FIX: no fix round settles a contested rebuttal."
 
 const EVERY_FINDING = "Give every finding of your review, each with its fix. The next round fixes all of them."
 
 // The findings that end the loop: no round fixes them, and a person reads them.
 const LAST_FINDINGS = "Give every finding of your review, each with its fix. No round fixes them: a person reads them."
 
-const REASON = "the decision or the change outside the work item that a person must give, in one line."
+const REASON =
+	"the decision or the change outside the work item that a person must give, or the contested rebuttal: the " +
+	"finding, the evidence of the reply and why you disagree, in one line."
 
 const NOTES =
 	"the findings, each with its fix, and notes are what your review checked and found sound, and the lessons that " +
@@ -78,12 +88,11 @@ const NOTES =
 const notes = await memory(args.memory)
 
 // The plan of the change, the same in every round, the findings of a judge, which only the first review gets, the
-// findings of the last FIX review, and the implementer's reply of the last round.
+// findings of the last FIX review, the ledger of the next review, and the implementer's reply of the last round.
 const plan = args.plan ?? ""
 const judged = args.judged ?? ""
 let findings = ""
 let reply = args.reply ?? ""
-let before = start
 
 // What the last implement round followed: the plan, then the findings that it fixed.
 const handoff = () => [plan, findings === "" ? "" : `## findings\n${findings}`].filter((part) => part !== "").join("\n\n")
@@ -95,11 +104,9 @@ const end = async (status, rounds, fields, report) =>
 // Each round reviews the change, and on FIX the reviewer's findings are implemented, with the plan, as the next round.
 for (let round = 1; ; round++) {
 	phase(`round ${round}/${rounds}: review`)
-	const change = [await writePatch(`${patches}/round-${round}.patch`, start)]
-
-	if (round > 1) change.push(await writePatch(`${patches}/round-${round}-fix.patch`, before))
+	const change = await writePatch(`${patches}/round-${round}.patch`, start)
 	const reviewer = notes.session("reviewer")
-	const review = await prompts.review({ item, plan, judged: round === 1 ? judged : "", change: change.join("\n"), scope: scope(round), reply })
+	const review = await prompts.review({ item, plan, judged: round === 1 ? judged : "", change, findings, reply, scope: scope(round) })
 	const verdict = await reviewer.ask(`${review}\n\n${VERDICT}`, { schema: VERDICTS })
 	log(verdict)
 
@@ -125,11 +132,11 @@ for (let round = 1; ; round++) {
 	}
 
 	findings = await reviewer.noted(round, EVERY_FINDING, NOTES)
-	before = await sh(["git", "rev-parse", "HEAD"])
+	const head = await sh(["git", "rev-parse", "HEAD"])
 	const next = round + 1
 
 	phase(`round ${next}/${rounds}: implement`)
-	const fixed = await run("implement", { plan, findings, round: next, start: before, item, memory: notes.ref })
+	const fixed = await run("implement", { plan, findings, round: next, start: head, item, memory: notes.ref })
 	reply = fixed.reply
 
 	if (fixed.status !== "implemented") {

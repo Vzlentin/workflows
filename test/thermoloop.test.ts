@@ -1,4 +1,4 @@
-import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import {
@@ -77,12 +77,36 @@ describe("workflows thermoloop", () => {
 		expect(JSON.parse(outcome)).not.toHaveProperty("memory");
 		expect(JSON.parse(outcome)).not.toHaveProperty("report");
 
-		// The first round reviews the commits of the branch, with no plan and no reply.
-		const patch = join(root, "state", "workflows", "runs", run.id ?? "", "round-1.patch");
+		// The first round reviews the commits of the branch, with no plan and no reply, and numbers its findings.
+		const dir = join(root, "state", "workflows", "runs", run.id ?? "");
+		const patch = join(dir, "round-1.patch");
 		expect(run.model.find("review")?.prompt).toMatch(
-			new RegExp(`## item\\n${ITEM}\\n\\n## change\\n${patch}\\n\\nWhen you are done`),
+			new RegExp(
+				`## item\\n${ITEM}\\n\\n## change\\n${patch}\\n\\n## scope\\nCheck the change in this order[^\\n]*\\(1\\) completeness against the work item[^\\n]*\\(2\\) correctness[^\\n]*\\(3\\) structural simplification[^\\n]*Number the findings F1\\.\\.Fn\\.\\n\\nWhen you are done`,
+			),
 		);
 		expect(await readFile(patch, "utf8")).toContain("+Hello world\n");
+		// The second round reviews the full change from the start with the findings ledger, the reply and its limits.
+		const second = join(dir, "round-2.patch");
+		const review = run.model.find("review", 1)?.prompt ?? "";
+		expect(review).toContain(
+			`## change\n${second}\n\n## findings\nFindings 1: replace wrold with world in README.md.\n\n## reply\nI fixed the typo in README.md.\n\n## scope\nReview the full change from the start commit, round-2.patch, `,
+		);
+		expect(review).toContain("Structural taste is closed after round 1");
+		expect(review).toContain(
+			"Answer FIX only for (a) an Fi of the findings that is not resolved, (b) a concrete bug or regression anywhere in the change, with its file:line evidence or a failing repro or test, or (c) a requirement of the work item that is not built.",
+		);
+		expect(review).toContain(
+			"When the reply rebuts a finding with file:line or test evidence and you still disagree, answer ESCALATE at once, not FIX",
+		);
+		expect(review).not.toMatch(/fix\.patch|settled\./);
+		const full = await readFile(second, "utf8");
+		expect(full).toContain("-Hello wrold\n");
+		expect(full).toContain("+Thanks.\n");
+		expect((await readdir(dir)).filter((name) => name.endsWith(".patch")).sort()).toEqual([
+			"round-1.patch",
+			"round-2.patch",
+		]);
 		expect(run.model.find("implement")?.prompt).toContain("## findings\nFindings 1: ");
 
 		// The run opens its own memory, and the review of each later round gets the notes.
@@ -255,7 +279,7 @@ describe("workflows thermoloop", () => {
 		expect(report).toEqual([`escalated ${ITEM} after 1 rounds`, reason, findings]);
 		expect(run.model.calls.map((call) => call.kind)).toEqual(["review", "findings", "harvest"]);
 		expect(run.model.find("findings")?.prompt).toMatch(
-			/^Give every finding of your review, each with its fix\. No round fixes them: a person reads them\.\n\n[\s\S]* `reason` is the decision or the change outside the work item that a person must give, in one line\./,
+			/^Give every finding of your review, each with its fix\. No round fixes them: a person reads them\.\n\n[\s\S]* `reason` is the decision or the change outside the work item that a person must give, or the contested rebuttal: the finding, the evidence of the reply and why you disagree, in one line\./,
 		);
 		expect(git(repo, "log", "--format=%s", `${start}..HEAD`)).toBe("fix the typo");
 	});

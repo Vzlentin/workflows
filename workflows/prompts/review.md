@@ -4,7 +4,7 @@ argument-hint: "[scope]"
 ---
 Perform a deep code quality audit of this change.
 
-When the prompt has a scope (the rounds after the first), the scope limits the review and the findings to the fix patch (`round-<n>-fix.patch`). The code of the earlier rounds is settled.
+The `## change` section names the patch of the full change from its start commit. The `## scope` section gives the rules of this round. From the second round, a `## findings` section holds the findings of the earlier review.
 
 The commits of the rounds carry a placeholder message, and a later step writes the final message. Do not report a finding on a commit message.
 
