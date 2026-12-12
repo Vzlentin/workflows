@@ -395,7 +395,7 @@ const KINDS: readonly (readonly [string, Kind])[] = [
 	["Give every finding of your review", "findings"],
 	["Implement this plan", "implement"],
 	["Perform a deep code quality audit", "review"],
-	["## Vocabulary", "judge"],
+	["You are deciding whether to merge", "judge"],
 	["Write the commit message", "commit"],
 	["Split this goal into parts.", "split"],
 	["Give a rundown of the failed part", "rundown"],
@@ -468,13 +468,13 @@ export type Verdict = {
 };
 
 export const PASSING_JUDGE: Verdict = {
-	answers: ["PASS", "PASS", "PASS", "PASS", "PASS", "PASS", "PASS", "PASS"],
+	answers: ["PASS", "PASS", "PASS", "PASS", "PASS", "PASS", "PASS"],
 	findings: [],
 };
 
 // A verdict with one FAIL, on question 4, and its finding: the judge rejects the change.
 export const REJECTING_JUDGE: Verdict = {
-	answers: ["PASS", "PASS", "PASS", "FAIL", "PASS", "PASS", "PASS", "PASS"],
+	answers: ["PASS", "PASS", "PASS", "FAIL", "PASS", "PASS", "PASS"],
 	findings: ["4 FAIL README.md:3 adds a line the work item does not need"],
 };
 
@@ -512,7 +512,7 @@ export const FIX_COMMIT: Commit = {
 
 /** The judge's answer to a commit with no message body, for `needsBody`. */
 const NO_BODY: Verdict = {
-	answers: ["FAIL", "PASS", "PASS", "PASS", "PASS", "PASS", "PASS", "PASS"],
+	answers: ["FAIL", "PASS", "PASS", "PASS", "PASS", "PASS", "PASS"],
 	findings: ["1 FAIL: the commit message has no body"],
 };
 
@@ -593,6 +593,9 @@ export class FakeModel {
 			const scripted = scriptAttempt(messages, index);
 
 			if (scripted !== undefined) return scripted;
+
+			// A judge whose verdict the schema refused gives up in plain text, so its ask ends with no verdict.
+			if (kind === "judge" && last.isError) return fauxAssistantMessage("I have no other verdict.");
 
 			if (kind === "judge") return this.#judge(sections.cwd);
 

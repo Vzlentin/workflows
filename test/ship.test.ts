@@ -217,7 +217,7 @@ describe("workflows ship", () => {
 		// Only the first prompt of a session gets the memory.
 		expect(findings?.prompt).not.toContain("## memory");
 
-		expect(run.model.find("judge")?.prompt.startsWith("## Vocabulary")).toBe(true);
+		expect(run.model.find("judge")?.prompt.startsWith("You are deciding whether to merge one change.")).toBe(true);
 		expect(research?.prompt).toMatch(
 			/^Research the codebase[\s\S]*work item\.\n\n## item\n# Fix the README typo\n\nThe README says wrold\.$/,
 		);
@@ -785,12 +785,12 @@ export default function ({ events }) {
 		expect(run.code).toBe(1);
 		const outcome = JSON.parse(run.stdout[1] ?? "");
 		expect(Value.Check(OUTCOME, outcome)).toBe(true);
-		expect(outcome).toMatchObject({ state: "done", result: { status: "rejected", code: 1, score: 7 / 8 } });
-		expect(outcome.value.score).toBe(7 / 8);
-		expect(outcome.report[0]).toMatch(/^rejected Fix the README typo in 1 rounds, judge 0\.88, [0-9a-f]+$/);
+		expect(outcome).toMatchObject({ state: "done", result: { status: "rejected", code: 1, score: 6 / 7 } });
+		expect(outcome.value.score).toBe(6 / 7);
+		expect(outcome.report[0]).toMatch(/^rejected Fix the README typo in 1 rounds, judge 0\.86, [0-9a-f]+$/);
 		const listed = await workflows(["list", "--json"], { cwd: repo });
 		expect(JSON.parse(listed.stdout[0] ?? "")).toEqual([
-			expect.objectContaining({ runId: run.id, result: { status: "rejected", code: 1, score: 7 / 8 } }),
+			expect.objectContaining({ runId: run.id, result: { status: "rejected", code: 1, score: 6 / 7 } }),
 		]);
 		const worktree = worktreeOf(run.id);
 		expect(git(worktree, "rev-parse", "--short", "HEAD")).toBe(outcome.value.head);
@@ -806,9 +806,9 @@ export default function ({ events }) {
 
 		expect(run.code).toBe(1);
 		const outcome = JSON.parse(run.stdout[1] ?? "");
-		expect(outcome).toMatchObject({ state: "done", result: { status: "rejected", code: 1, score: 7 / 8 } });
+		expect(outcome).toMatchObject({ state: "done", result: { status: "rejected", code: 1, score: 6 / 7 } });
 		expect(outcome.value.findings).toEqual(REJECTING_JUDGE.findings);
-		expect(outcome.report[0]).toMatch(/^rejected Fix the README typo in 1 rounds, judge 0\.88, [0-9a-f]+$/);
+		expect(outcome.report[0]).toMatch(/^rejected Fix the README typo in 1 rounds, judge 0\.86, [0-9a-f]+$/);
 		const worktree = worktreeOf(run.id);
 		expect(git(worktree, "rev-parse", "--short", "HEAD")).toBe(outcome.value.head);
 		expect(git(worktree, "rev-parse", "HEAD^")).toBe(start);

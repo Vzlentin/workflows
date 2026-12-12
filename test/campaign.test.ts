@@ -56,7 +56,7 @@ const FIX = "# Demo\n\nHello, world\n";
 const COMMA = "# Demo\n\nHello, world!\n";
 
 /** A judge verdict that fails question 1, so the judge rejects the change. */
-const REJECTED_Q1 = { answers: ["FAIL", ...Array(7).fill("PASS")], findings: ["1 FAIL: the typo stays."] };
+const REJECTED_Q1 = { answers: ["FAIL", ...Array(6).fill("PASS")], findings: ["1 FAIL: the typo stays."] };
 
 const SHIP = ["research", "plan", "implement", "review", "commit", "judge"];
 
@@ -325,7 +325,7 @@ describe("workflows campaign", () => {
 		expect(progress.slice(item + 1, progress.indexOf("✓ all 1 part"))).toEqual([
 			...itemSteps("+1 -1 in 1 file", COMMIT.subject).slice(0, 7),
 			"  ✓ judge",
-			"    judge 0.88",
+			"    judge 0.86",
 			"  ✓ fix",
 			"    +1 -1 in 1 file",
 			expect.stringMatching(new RegExp(`^ {4}commit [0-9a-f]+ ${COMMIT.subject}$`)),
@@ -380,7 +380,7 @@ describe("workflows campaign", () => {
 		expect(git(worktree, "log", "-1", "--format=%s")).toBe(FIX_COMMIT.subject);
 		const head = git(worktree, "rev-parse", "--short", "HEAD");
 		expect(report[0]).toBe(`done Fix the README in 1 part, judge 1.00, ${head}`);
-		expect(report[1]).toBe("  first judge 0.88, thermoloop approved after 2 rounds");
+		expect(report[1]).toBe("  first judge 0.86, thermoloop approved after 2 rounds");
 		expect(result.head).toBe(head);
 		expect(await readFile(join(worktree, "README.md"), "utf8")).toBe(FIX);
 		expect(run.model.count("harvest")).toBe(1);
@@ -428,8 +428,8 @@ describe("workflows campaign", () => {
 		expect(run.code).toBe(1);
 		const { report, result: runResult } = JSON.parse(run.stdout[1] ?? "");
 		expect(runResult).toMatchObject({ status: "rejected", code: 1 });
-		expect(report[0]).toMatch(/^rejected Fix the README in 1 part, judge 0\.88, [0-9a-f]+$/);
-		expect(report[1]).toBe("  first judge 0.88, thermoloop approved after 2 rounds");
+		expect(report[0]).toMatch(/^rejected Fix the README in 1 part, judge 0\.86, [0-9a-f]+$/);
+		expect(report[1]).toBe("  first judge 0.86, thermoloop approved after 2 rounds");
 		expect(run.model.count("judge")).toBe(3);
 		expect(report).toContain("  finding 1 FAIL: the typo stays.");
 	});
@@ -449,7 +449,7 @@ describe("workflows campaign", () => {
 		expect(run.code).toBe(0);
 		const { report, result: runResult } = JSON.parse(run.stdout[1] ?? "");
 		expect(runResult).toEqual({ status: "done", code: 0, score: 1 });
-		expect(report[1]).toBe("  first judge 0.88, thermoloop stopped after 1 round");
+		expect(report[1]).toBe("  first judge 0.86, thermoloop stopped after 1 round");
 		expect(run.model.count("judge")).toBe(3);
 	});
 
@@ -478,7 +478,7 @@ describe("workflows campaign", () => {
 		expect(git(worktreeOf(run.id), "log", "-1", "--format=%B").trim()).toBe("Fix the README typo");
 		const { value: result } = JSON.parse(run.stdout[1] ?? "");
 		expect(result.items[0].result.report).toEqual([
-			expect.stringMatching(/^rejected Fix the README typo in 1 rounds, judge 0\.88, [0-9a-f]+$/),
+			expect.stringMatching(/^rejected Fix the README typo in 1 rounds, judge 0\.86, [0-9a-f]+$/),
 		]);
 	});
 
@@ -687,7 +687,7 @@ describe("workflows campaign", () => {
 		expect(kept.code).toBe(0);
 		expect(kept.model.calls.map((call) => call.kind)).toEqual([...SHIP, "judge", "harvest"]);
 		const { value: result, report } = JSON.parse(kept.stdout[1] ?? "");
-		expect(report[1]).toEqual(expect.stringMatching(new RegExp(`^ {2}${head} ${COMMIT.subject}, judge 0\\.88$`)));
+		expect(report[1]).toEqual(expect.stringMatching(new RegExp(`^ {2}${head} ${COMMIT.subject}, judge 0\\.86$`)));
 		expect(report[2]).toBe("    finding 1 FAIL: the typo stays.");
 		expect(report[3]).toEqual(itemLine(THANKS.subject));
 		expect(result.items[0].kept).toBe(true);
@@ -931,7 +931,7 @@ describe("workflows campaign", () => {
 	});
 
 	it("distils the lessons of a campaign stopped at an item still rejected", async () => {
-		const judge = { answers: ["FAIL", ...Array(7).fill("PASS")], findings: ["1 FAIL: the typo stays."] };
+		const judge = { answers: ["FAIL", ...Array(6).fill("PASS")], findings: ["1 FAIL: the typo stays."] };
 
 		const run = await workflows(["campaign", GOAL], {
 			cwd: repo,

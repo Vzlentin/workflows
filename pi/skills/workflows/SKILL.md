@@ -112,7 +112,7 @@ branch of the change. `result.code` is the exit code of the run, from the `meta.
 | Workflow | `result.status` | Give |
 | --- | --- | --- |
 | ship | `shipped` | The branch (`value.change.branch`, and the report line `branch <name>`), the rounds, the judge score and `value.findings`. The change is one squashed commit, and the judge judged that commit and its message. |
-| ship | `rejected` | The judge rejected the squashed commit: at least one of its eight answers is FAIL. The commit and the branch stay. Give the branch and `value.findings`. |
+| ship | `rejected` | The judge rejected the squashed commit: at least one of its seven answers is FAIL. The commit and the branch stay. Give the branch and `value.findings`. |
 | ship | `stopped` | The review rounds ended without SHIP. Give the worktree (the path at the end of the first report line), the round patches in the run directory, `value.handoff`, the handoff that the last round followed, and `value.findings`, the findings of the last review. |
 | ship | `escalated` | The reviewer answered ESCALATE: a finding needs a decision of a person, or a change outside the work item. Give the worktree, `value.reason` (also the second report line), and `value.findings`, the findings of that review. Ask the user for the decision. |
 | ship, rpi, thermoloop | `blocked` | A round changed nothing. Give the worktree (for ship, the path at the end of the first report line) and `value.reply`, the implementer's reason. |
@@ -124,8 +124,8 @@ branch of the change. `result.code` is the exit code of the run, from the `meta.
 | thermoloop | `approved` | The reviewer answered SHIP. Give `value.rounds`, `value.change.branch` and the report line. `land` can land `value.change.branch`. |
 | thermoloop | `stopped` | The rounds ended without SHIP. Give `value.handoff` and `value.findings`, the findings of the last review. |
 | thermoloop | `escalated` | The reviewer answered ESCALATE. Give `value.reason` and `value.findings`, and ask the user for the decision. |
-| judge | `judged` | All eight answers are PASS. Give `result.score`, 1, and `value.findings`. |
-| judge | `rejected` | At least one answer is FAIL. Give `result.score`, the passing fraction of the eight answers, and `value.findings`. |
+| judge | `judged` | All seven answers are PASS. Give `result.score`, 1, and `value.findings`. |
+| judge | `rejected` | At least one answer is FAIL. Give `result.score`, the passing fraction of the seven answers, and `value.findings`. |
 | land | `landed` | The CI passed on the branch and on `main`. `main` is at `value.head` locally and on `origin`, and the branch is swept: its worktree and its local branch are gone. Give the first report line, and each `check failed:` line. |
 | land | `landed-red` | The branch is on `main`, but the CI of `main` failed or gave no result. Nothing is reverted. Give the first report line, which names the failed run. |
 | land | `refused` | The report line `refused at step <n>: <reason>`. Before step 5, `main` is untouched. Give that line. |

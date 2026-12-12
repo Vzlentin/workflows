@@ -190,7 +190,7 @@ and no `score`, `answers`, `findings` or `divergence`.
 
 The result of the run, which `--json` prints, has `status` and `rounds`; `head`, `subject`, the subject of the
 squashed commit, when `shipped` or `rejected`; `change`, the main checkout and the branch that the worktree ends on, for
-every status, as [Branch name](#branch-name) gives it; `score`, `answers`, the eight answers in question order, and `findings`, the finding
+every status, as [Branch name](#branch-name) gives it; `score`, `answers`, the seven answers in question order, and `findings`, the finding
 lines of the judge, when the judge answered; `divergence`, the divergence line of
 the judge with its whitespace runs made one space, when the judge answered; `reply` when blocked; `handoff`, what
 the last implement round followed (the plan contract, then a `## findings` section with the findings of the last FIX
@@ -417,11 +417,16 @@ not committed, it logs `uncommitted changes are not judged` and adds that line a
 `campaign` give it `start`, the commit that the change starts from, and `item`. Its step is `judge`. As a child
 run, it also takes `overlay`: see [Child runs](#child-runs).
 
-The judge session reads the commit messages and the diff of the change, and answers through `respond`: eight PASS or
-FAIL answers, one line for each finding (a failed question can have several), and the divergence. The score is the
-fraction of the eight questions that pass. The step logs `judge <score>`. The command prints `judge <score>: <subject>`,
+The judge session reads the commit messages and the diff of the change, and answers through `respond`: seven PASS or
+FAIL answers, one line for each finding (a failed question can have several), and the divergence. The seven questions
+are 1 Completeness, 2 Correctness, Proof and Failure Modes, 3 Tinkering, 4 Facilitated Variation and Membrane,
+5 Canalization, 6 The Barrier and 7 Apoptosis. The rubric does not judge the commit count, the squash layout or the
+commit-message wording. A requirement that the change does not build passes when `file:line` evidence proves that it is
+a false premise or that it is already met at the base. The judge trusts the code and the checks over doc comments, spec
+prose and commit messages. The schema of `respond` refuses any other number of answers. The score is the
+fraction of the seven questions that pass. The step logs `judge <score>`. The command prints `judge <score>: <subject>`,
 then one line `  <finding>` for each finding, then the line `  divergence <divergence>` when the divergence is not
-`none`, and exits 0 when all eight answers are PASS. The result is `{ "status": "judged", "change", "score", "answers", "findings", "divergence" }`, with
+`none`, and exits 0 when all seven answers are PASS. The result is `{ "status": "judged", "change", "score", "answers", "findings", "divergence" }`, with
 `change` as in [Thermoloop](#thermoloop), and `divergence`
 the one line of the judge on how the change differs from its intent, or `none`, with its whitespace runs made one space.
 Any FAIL answer gives the status `rejected` in place of `judged`, and exits 1. The divergence does not change the
@@ -533,7 +538,7 @@ terminal and in Pi they move under the part step when it comes.
   [`fix`](#fix) with the part, `start` at the commit that the part started from, the judge's findings, `round` at
   the rounds of the part plus 1, the message `fix: judge findings of part <n>` and the run memory of the part. `fix`
   squashes the change of the part again into one commit with a new commit message, and logs
-  `commit <commit> <commit subject>`. When `fix` is `judged`, with eight PASS answers, the part ships: its result is the
+  `commit <commit> <commit subject>`. When `fix` is `judged`, with seven PASS answers, the part ships: its result is the
   ship result with the status `shipped` and the judge fields of the ship result replaced by the `head`, `subject`,
   `score`, `answers`, `findings` and `divergence` of `fix`. The step `fix` comes
   under the part step, and its log line and its `judge` step under it:
@@ -543,7 +548,7 @@ terminal and in Pi they move under the part step when it comes.
     ...
     commit a1b2c3d fix: correct the README typo
     ✓ judge  19s
-      judge 0.88
+      judge 0.86
     ✓ fix  1m20s
       +1 -1 in 1 file
       commit b2c3d4e fix: correct the README typo
@@ -2623,7 +2628,7 @@ frontmatter and the last line `$@`: the run removes them, then adds its inputs a
 `workflows/scripts/thermoloop.js` adds the rules of the [review loop](#thermoloop), so a template edit cannot
 remove them. `memory(...).session(...).noted` of the [script lib](#the-script-lib) adds the `respond` answer rule
 of the plan, findings and implement turns. In the same way,
-`workflows/scripts/campaign.js` adds the `respond` answer rule of `split`. The judge rubric is fixed: its eight
+`workflows/scripts/campaign.js` adds the `respond` answer rule of `split`. The judge rubric is fixed: its seven
 answers, in question order, make the score, and any FAIL rejects the change. `commit`, `harvest`, `judge` and `rundown` hold their own `respond` answer rules. A run uses the
 templates as they were when it started.
 

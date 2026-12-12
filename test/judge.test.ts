@@ -54,9 +54,9 @@ describe("workflows judge", () => {
 
 		expect(run.code).toBe(1);
 		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
-		expect(report).toEqual([`judge 0.88: ${ITEM}`, `  ${finding}`]);
-		expect(result).toMatchObject({ status: "rejected", score: 7 / 8, answers, findings: [finding] });
-		expect(progressOf(run.stderr)).toEqual(["✓ judge", "  judge 0.88"]);
+		expect(report).toEqual([`judge 0.86: ${ITEM}`, `  ${finding}`]);
+		expect(result).toMatchObject({ status: "rejected", score: 6 / 7, answers, findings: [finding] });
+		expect(progressOf(run.stderr)).toEqual(["✓ judge", "  judge 0.86"]);
 	});
 
 	it("rejects the change when only question 2 fails", async () => {
@@ -68,7 +68,25 @@ describe("workflows judge", () => {
 		});
 
 		expect(run.code).toBe(1);
-		expect(JSON.parse(run.stdout[1] ?? "").value).toMatchObject({ status: "rejected", score: 7 / 8 });
+		expect(JSON.parse(run.stdout[1] ?? "").value).toMatchObject({ status: "rejected", score: 6 / 7 });
+	});
+
+	it("refuses a verdict with eight answers, so the judge gives no verdict", async () => {
+		const answers = [...PASSING_JUDGE.answers, "PASS" as const];
+
+		const run = await workflows(["judge", "--json", "--item", ITEM], {
+			cwd: repo,
+			script: { judge: { answers, findings: [] } },
+		});
+
+		expect(run.code).toBe(1);
+		expect(JSON.parse(run.stdout[1] ?? "")).toMatchObject({
+			state: "failed",
+			error: "the answer did not call respond",
+		});
+		expect(run.model.results.find((result) => result.includes("answers"))).toContain(
+			"answer.answers: expected at most 7 items",
+		);
 	});
 
 	it("judges an all-PASS change with a divergence, and gives the divergence as a report line", async () => {
