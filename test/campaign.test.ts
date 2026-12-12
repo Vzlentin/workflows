@@ -1,9 +1,7 @@
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { abortFix } from "./abort-entry.ts";
 import {
 	COMMIT,
 	FIX_COMMIT,
@@ -11,7 +9,6 @@ import {
 	conversationOf,
 	gateGit,
 	git,
-	hostModel,
 	LESSON,
 	lessoned,
 	lessonLine,
@@ -19,8 +16,6 @@ import {
 	progressOf,
 	repository,
 	sandbox,
-	setEntries,
-	startHost,
 	startList,
 	statusesOf,
 	untimed,
@@ -51,21 +46,21 @@ const FIXED = "# Demo\n\nHello world\n";
 const THANKED = `${FIXED}Thanks.\n`;
 const THIRD = "# Thank the reader\n\nEnd the README with Thanks.";
 
-/** The README of the fix round, different from `FIXED`. */
+/** The README of the thermoloop on the whole change, different from `FIXED`. */
 const FIX = "# Demo\n\nHello, world\n";
-const COMMA = "# Demo\n\nHello, world!\n";
 
 /** A judge verdict that fails question 1, so the judge rejects the change. */
 const REJECTED_Q1 = { answers: ["FAIL", ...Array(6).fill("PASS")], findings: ["1 FAIL: the typo stays."] };
 
-const SHIP = ["research", "plan", "implement", "review", "commit", "judge"];
+/** The model calls of a part: a ship with no judge. */
+const SHIP = ["research", "plan", "implement", "review", "commit"];
 
 const THANKS: Commit = {
 	subject: "docs: thank the reader",
 	body: "The README ends with Thanks.",
 };
 
-/** The step lines of an item that ships in one round, under its item line: `stat` after implement, then the judge. */
+/** The step lines of an item that ships in one round, under its item line: `stat` after implement, and no judge. */
 function itemSteps(stat: string, subject: string) {
 	return [
 		"  ✓ research",
@@ -75,26 +70,14 @@ function itemSteps(stat: string, subject: string) {
 		"  ✓ round 1/3: review",
 		"    SHIP",
 		expect.stringMatching(new RegExp(`^ {2}commit [0-9a-f]+ ${subject}$`)),
-		"  ✓ judge",
-		"    judge 1.00",
 	];
 }
 
 /** The steps of the judge of a campaign that is done. */
 const JUDGE_STEPS = ["✓ all 2 parts", "  ✓ judge", "    judge 1.00"];
 
-/** The question about item 1 that the fix round keeps rejected with the findings of `REJECTED_Q1`, at the commit `head`. */
-const stillRejected = (head: string) =>
-	[
-		`Part 1 shipped, judge rejected, still rejected after one fix round: ${head} fix: correct the README typo`,
-		"Findings:\n- 1 FAIL: the typo stays.",
-		"How should the campaign continue? Answer keep to ship the part as it is, fix: <words> for one more fix round on " +
-			"your words, or reset to reset the part and get a rundown. Answer stop to end the campaign and keep the " +
-			"commit.",
-	].join("\n\n");
-
-/** The report line of a shipped item with the commit `subject`. */
-const itemLine = (subject: string) => expect.stringMatching(new RegExp(`^ {2}[0-9a-f]+ ${subject}, judge 1\\.00$`));
+/** The report line of a shipped item with the commit `subject`, with no judge score. */
+const itemLine = (subject: string) => expect.stringMatching(new RegExp(`^ {2}[0-9a-f]+ ${subject}$`));
 
 /** The list of todos of the run `id`, from `workflows show --json`. */
 async function todosOf(id: string | undefined) {
@@ -126,7 +109,7 @@ describe("workflows campaign", () => {
 
 		const run = await workflows(["campaign", GOAL], {
 			cwd: repo,
-			script: { items: [[FIRST]], edits: [FIXED], commit: [COMMIT], judge: [PASSING_JUDGE, failing, failing, failing] },
+			script: { items: [[FIRST]], edits: [FIXED], commit: [COMMIT], judge: [failing, failing, failing] },
 		});
 
 		expect(run.code).toBe(1);
@@ -163,9 +146,9 @@ describe("workflows campaign", () => {
 		});
 		expect([result.score, result.findings]).toEqual([1, PASSING_JUDGE.findings]);
 		expect(runResult).toEqual({ status: "done", code: 0, score: 1 });
+		expect(result.items[0].result).not.toHaveProperty("score");
 		expect(result.items[0].result).toMatchObject({
 			status: "shipped",
-			findings: PASSING_JUDGE.findings,
 			memory: [
 				"#0 part 1 planner: Plan 1: one word changes.",
 				"#1 part 1 implementer r1: Implement 1: README.md had wrold.",
@@ -195,12 +178,10 @@ describe("workflows campaign", () => {
 			`${one} › plan`,
 			`${one} › implement`,
 			`${one} › round 1/3: review`,
-			`${one} › judge`,
 			`${two} › research`,
 			`${two} › plan`,
 			`${two} › implement`,
 			`${two} › round 1/3: review`,
-			`${two} › judge`,
 			"all 2 parts",
 			"all 2 parts › judge",
 			"all 2 parts",
@@ -280,6 +261,14 @@ describe("workflows campaign", () => {
 		// Each ship and the campaign judge keep their own list, with no todo.
 		expect(ran.map((call: { child: { todos: unknown } }) => call.child.todos)).toEqual([[], [], []]);
 		const shipped = ran.slice(0, -1);
+
+		// No part has a judge of its own: the only judge is the campaign judge.
+		for (const ship of shipped) {
+			expect(ship.child.calls.map((call: { label: string }) => call.label)).not.toContainEqual(
+				expect.stringMatching(/^judge /),
+			);
+		}
+
 		expect(shipped[0].child.calls[0]).toMatchObject({ kind: "run", label: expect.stringMatching(/^rpi \S+$/) });
 		expect(shipped[0].child.calls[0].child.calls[0]).toMatchObject({
 			kind: "session",
@@ -293,74 +282,6 @@ describe("workflows campaign", () => {
 		expect(Object.keys(shipped[0].child)).toEqual(["todos", "calls"]);
 	});
 
-	it("ships an item that the judge rejects after one fix round on the judge's findings", async () => {
-		const run = await workflows(["campaign", "--json", GOAL], {
-			cwd: repo,
-			script: { items: [[FIRST]], edits: [FIXED, FIX], commit: [COMMIT], judge: [REJECTED_Q1] },
-		});
-
-		expect(run.code).toBe(0);
-		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
-		expect(run.model.calls.map((call) => call.kind)).toEqual([
-			"split",
-			...SHIP,
-			"implement",
-			"commit",
-			"judge",
-			"judge",
-			"harvest",
-		]);
-		expect(run.model.find("implement", 1)?.prompt).toContain("## Judge findings\n\n- 1 FAIL: the typo stays.");
-		expect(run.model.find("commit", 0)?.prompt).not.toContain("## findings");
-		expect(run.model.find("commit", 1)?.prompt).toContain("## findings\n1 FAIL: the typo stays.");
-		expect(run.model.count("rundown")).toBe(0);
-		expect(report[1]).toEqual(itemLine(COMMIT.subject));
-		expect(result.items[0].result).toMatchObject({ status: "shipped", score: 1, findings: PASSING_JUDGE.findings });
-		const worktree = worktreeOf(run.id);
-		expect(git(worktree, "rev-list", "--count", `${start}..HEAD`)).toBe("1");
-		expect(git(worktree, "log", "-1", "--format=%B").trim()).toBe(`${COMMIT.subject}\n\n${COMMIT.body}`);
-		expect(await readFile(join(worktree, "README.md"), "utf8")).toBe(FIX);
-		const progress = progressOf(run.stderr);
-		const item = progress.indexOf("✓ part 1/1: Fix the README typo");
-		expect(progress.slice(item + 1, progress.indexOf("✓ all 1 part"))).toEqual([
-			...itemSteps("+1 -1 in 1 file", COMMIT.subject).slice(0, 7),
-			"  ✓ judge",
-			"    judge 0.86",
-			"  ✓ fix",
-			"    +1 -1 in 1 file",
-			expect.stringMatching(new RegExp(`^ {4}commit [0-9a-f]+ ${COMMIT.subject}$`)),
-			"    ✓ judge",
-			"      judge 1.00",
-		]);
-	});
-
-	it("takes the fix round for a part whose judge fails only question 6", async () => {
-		const finding = "6 FAIL README.md:3 puts the greeting in the caller";
-
-		const layer = {
-			answers: PASSING_JUDGE.answers.map((answer, i) => (i === 5 ? "FAIL" : answer)),
-			findings: [finding],
-		};
-
-		const run = await workflows(["campaign", "--json", GOAL], {
-			cwd: repo,
-			script: { items: [[FIRST]], edits: [FIXED, FIX], commit: [COMMIT], judge: [layer] },
-		});
-
-		expect(run.code).toBe(0);
-		expect(run.model.calls.map((call) => call.kind)).toEqual([
-			"split",
-			...SHIP,
-			"implement",
-			"commit",
-			"judge",
-			"judge",
-			"harvest",
-		]);
-		expect(run.model.find("implement", 1)?.prompt).toContain(`## Judge findings\n\n- ${finding}`);
-		expect(JSON.parse(run.stdout[1] ?? "").value.items[0].result).toMatchObject({ status: "shipped", score: 1 });
-	});
-
 	it("runs a thermoloop on the whole change after a rejected campaign judge, and judges it again", async () => {
 		const run = await workflows(["campaign", "--json", GOAL], {
 			cwd: repo,
@@ -368,7 +289,7 @@ describe("workflows campaign", () => {
 				items: [[FIRST]],
 				edits: [FIXED, FIX],
 				commit: [COMMIT],
-				judge: [PASSING_JUDGE, REJECTED_Q1],
+				judge: [REJECTED_Q1],
 				verdicts: ["SHIP", "FIX"],
 			},
 		});
@@ -389,6 +310,7 @@ describe("workflows campaign", () => {
 		const ran = json.calls.filter((call: { kind: string }) => call.kind === "run");
 		const labels = ran.map((call: { label: string }) => call.label.split(" ")[0]);
 		expect(labels).toEqual(["ship", "judge", "thermoloop", "judge"]);
+		expect(run.model.count("judge")).toBe(2);
 		const loop = ran[2].label.split(" ")[1];
 		// The first round reviews the change of the whole campaign, from its start commit.
 		expect(await readFile(join(runs(), loop, "round-1.patch"), "utf8")).toContain("+Hello world");
@@ -401,7 +323,7 @@ describe("workflows campaign", () => {
 				items: [[FIRST]],
 				edits: [FIXED, FIX],
 				commit: [COMMIT],
-				judge: [PASSING_JUDGE, { ...REJECTED_Q1, divergence: "the README keeps a second typo." }],
+				judge: [{ ...REJECTED_Q1, divergence: "the README keeps a second typo." }],
 				verdicts: ["SHIP", "FIX"],
 			},
 		});
@@ -420,7 +342,7 @@ describe("workflows campaign", () => {
 				items: [[FIRST]],
 				edits: [FIXED, FIX],
 				commit: [COMMIT],
-				judge: [PASSING_JUDGE, REJECTED_Q1, REJECTED_Q1],
+				judge: [REJECTED_Q1, REJECTED_Q1],
 				verdicts: ["SHIP", "FIX"],
 			},
 		});
@@ -430,7 +352,7 @@ describe("workflows campaign", () => {
 		expect(runResult).toMatchObject({ status: "rejected", code: 1 });
 		expect(report[0]).toMatch(/^rejected Fix the README in 1 part, judge 0\.86, [0-9a-f]+$/);
 		expect(report[1]).toBe("  first judge 0.86, thermoloop approved after 2 rounds");
-		expect(run.model.count("judge")).toBe(3);
+		expect(run.model.count("judge")).toBe(2);
 		expect(report).toContain("  finding 1 FAIL: the typo stays.");
 	});
 
@@ -441,7 +363,7 @@ describe("workflows campaign", () => {
 				items: [[FIRST]],
 				edits: [FIXED],
 				commit: [COMMIT],
-				judge: [PASSING_JUDGE, REJECTED_Q1],
+				judge: [REJECTED_Q1],
 				verdicts: ["SHIP", "FIX"],
 			},
 		});
@@ -450,141 +372,36 @@ describe("workflows campaign", () => {
 		const { report, result: runResult } = JSON.parse(run.stdout[1] ?? "");
 		expect(runResult).toEqual({ status: "done", code: 0, score: 1 });
 		expect(report[1]).toBe("  first judge 0.86, thermoloop stopped after 1 round");
-		expect(run.model.count("judge")).toBe(3);
+		expect(run.model.count("judge")).toBe(2);
 	});
 
-	it("logs a failed commit message turn of the fix round, and squashes with the subject of the item", async () => {
-		const run = await workflows(["campaign", "--json", GOAL], {
-			cwd: repo,
-			script: {
-				items: [[FIRST]],
-				edits: [FIXED, FIX],
-				commit: [COMMIT],
-				judge: [REJECTED_Q1],
-				failAt: { kind: "commit", nth: 2 },
-			},
-		});
-
-		expect(run.code).toBe(0);
-		const progress = progressOf(run.stderr);
-		const fix = progress.indexOf("  ✓ fix");
-		expect(progress.slice(fix + 1, fix + 4)).toEqual([
-			"    +1 -1 in 1 file",
-			expect.stringMatching(
-				/^ {4}commit message failed on Fix the README typo: The \S+ turn was not answered: model_error "overloaded", so the message is the subject of the item$/,
-			),
-			expect.stringMatching(/^ {4}commit [0-9a-f]+ Fix the README typo$/),
-		]);
-		expect(git(worktreeOf(run.id), "log", "-1", "--format=%B").trim()).toBe("Fix the README typo");
-		const { value: result } = JSON.parse(run.stdout[1] ?? "");
-		expect(result.items[0].result.report).toEqual([
-			expect.stringMatching(/^rejected Fix the README typo in 1 rounds, judge 0\.86, [0-9a-f]+$/),
-		]);
-	});
-
-	it("fixes an item whose commit message the judge fails, with no code change, and ships it as one commit", async () => {
-		const run = await workflows(["campaign", "--json", GOAL], {
-			cwd: repo,
-			script: { items: [[FIRST]], edits: [FIXED], needsBody: true, commit: [{ ...COMMIT, body: "" }, COMMIT] },
-		});
-
-		expect(run.code).toBe(0);
-		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
-		expect(run.model.count("rundown")).toBe(0);
-		expect(report[1]).toEqual(itemLine(COMMIT.subject));
-		expect(result.items[0].result).toMatchObject({ status: "shipped", subject: COMMIT.subject, score: 1 });
-		const worktree = worktreeOf(run.id);
-		expect(git(worktree, "rev-list", "--count", `${start}..HEAD`)).toBe("1");
-		expect(git(worktree, "log", "-1", "--format=%B").trim()).toBe(`${COMMIT.subject}\n\n${COMMIT.body}`);
-	});
-
-	it("gives a rundown with no second judge when the fix round leaves the same commit", async () => {
-		const run = await workflows(["campaign", GOAL], {
-			cwd: repo,
-			script: { items: [[FIRST]], edits: [FIXED], judge: [REJECTED_Q1] },
-		});
-
-		expect(run.code).toBe(3);
-		expect(run.stdout.join("\n")).toContain("Fix round: the fix round left no change");
-		expect(run.model.count("judge")).toBe(1);
-		expect(run.model.count("rundown")).toBe(1);
-		expect(git(worktreeOf(run.id), "rev-parse", "HEAD")).toBe(start);
-	});
-
-	it("runs no fix round for a blocked item", async () => {
+	it("gives a blocked part the rundown question, and splits again on the answer", async () => {
 		const run = await workflows(["campaign", GOAL], {
 			cwd: repo,
 			script: { items: [[FIRST]], edits: [] },
 		});
 
 		expect(run.code).toBe(3);
-		expect(run.model.count("implement")).toBe(1);
-		expect(run.stdout.join("\n")).not.toContain("Fix round:");
-	});
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["split", "research", "plan", "implement", "rundown"]);
+		expect(run.model.find("rundown")?.prompt).toContain("## status\nblocked\n");
+		expect(run.stdout[1]).toMatch(
+			/^Rundown 1: the item failed\.\n\n[\s\S]*How should the campaign continue\? Answer stop to end it\.$/,
+		);
 
-	it("fails the campaign when an item judge fails, and judges the item again on resume", async () => {
-		const failing = "1 PASS\n2 PASS";
-
-		const run = await workflows(["campaign", GOAL], {
-			cwd: repo,
-			script: { items: [[FIRST]], edits: [FIXED, FIX], commit: [COMMIT], judge: [failing, failing, failing] },
-		});
-
-		expect(run.code).toBe(1);
-		expect(run.stderr.at(-2)).toMatch(/^failed Fix the README: child run \S+ failed: the answer did not call respond$/);
-		expect(run.model.count("implement")).toBe(1);
-		expect(run.model.count("rundown")).toBe(0);
-		expect(git(worktreeOf(run.id), "rev-parse", "HEAD")).not.toBe(start);
-
-		const resumed = await workflows(["resume", run.id ?? "", "--json"], { cwd: root });
-
-		expect(resumed.code).toBe(0);
-		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["judge", "judge", "harvest"]);
-		expect(JSON.parse(resumed.stdout[1] ?? "").value.items[0].result.score).toBe(1);
-	});
-
-	it("fails an item cleanly when the fix round ends with an unknown status", async () => {
-		const scripts = join(repo, ".workflows", "scripts");
-		await mkdir(scripts, { recursive: true });
-		await writeFile(join(scripts, "fix.js"), 'return { status: "weird", report: ["weird"] }\n');
-		git(repo, "add", ".workflows");
-		git(repo, "commit", "-qm", "a fix round with an unknown status");
-		start = git(repo, "rev-parse", "HEAD");
-
-		const run = await workflows(["campaign", GOAL], {
-			cwd: repo,
-			script: { items: [[FIRST]], edits: [FIXED], judge: [REJECTED_Q1] },
-		});
-
-		expect(run.code).toBe(3);
-		expect(run.stdout[1]).toContain("\n\nFix round: the fix round ended with the unknown status weird\n\n");
-		expect(git(worktreeOf(run.id), "rev-parse", "HEAD")).toBe(start);
-	});
-
-	it("fails the campaign when a child run of the fix round was aborted, and runs it again on resume", async () => {
-		// The CLI sets the entry of this checkout before it starts a host, so the test starts the host itself.
-		await setEntries({ workflows: fileURLToPath(new URL("abort-entry.ts", import.meta.url)) });
-		abortFix.armed = true;
-		const model = hostModel({ items: [[FIRST]], edits: [FIXED, FIX], commit: [COMMIT], judge: [REJECTED_Q1] });
-		const host = await startHost("main", model.models);
-		const run = await workflows(["campaign", GOAL], { cwd: repo, host }).finally(() => host.close());
-
-		expect(abortFix.armed).toBe(false);
-		expect(run.code).toBe(1);
-		expect(run.stderr.join("\n")).toMatch(/child run \S+ aborted: aborted/);
-		expect(model.count("rundown")).toBe(0);
-
-		const resumed = await workflows(["resume", run.id ?? "", "--json"], {
+		const resumed = await workflows(["resume", run.id ?? "", "--answer", "Fix the typo in one line", "--json"], {
 			cwd: root,
-			script: { edits: [FIX], commit: [COMMIT] },
+			script: { items: [[FIRST]], edits: [FIXED], commit: [COMMIT] },
 		});
 
 		expect(resumed.code).toBe(0);
-		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["implement", "commit", "judge", "judge", "harvest"]);
-		expect(JSON.parse(resumed.stdout[1] ?? "").value.items[0].result.score).toBe(1);
-		expect(await readFile(join(worktreeOf(run.id), "README.md"), "utf8")).toBe(FIX);
+		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["split", ...SHIP, "judge", "harvest"]);
+		expect(resumed.model.find("split")?.prompt).toContain("## answer\nFix the typo in one line");
+		expect(JSON.parse(resumed.stdout[1] ?? "").report).toEqual([
+			expect.stringMatching(/^done Fix the README in 1 part, judge 1\.00, [0-9a-f]+$/),
+			itemLine(COMMIT.subject),
+			"branch docs/readme",
+		]);
 	});
-
 	it("puts the campaign branch back on a detached HEAD, and names it", async () => {
 		const hook = join(repo, ".git", "hooks", "post-commit");
 		await writeFile(
@@ -632,171 +449,19 @@ describe("workflows campaign", () => {
 		expect(run.model.count("rundown")).toBe(0);
 	});
 
-	it("resumes in the judge of the fix round and makes one commit", async () => {
-		const first = await workflows(["campaign", GOAL], {
+	it("resets a stopped part to the start commit, keeps its patch, and stops on the answer stop", async () => {
+		const run = await workflows(["campaign", "--rounds", "1", GOAL], {
 			cwd: repo,
-			script: {
-				items: [[FIRST]],
-				edits: [FIXED, FIX],
-				commit: [COMMIT],
-				judge: [REJECTED_Q1],
-				interruptAt: { kind: "judge", nth: 2 },
-			},
-		});
-
-		expect(first.code).toBe(130);
-
-		const resumed = await workflows(["resume", first.id ?? "", "--json"], { cwd: root });
-
-		expect(resumed.code).toBe(0);
-		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["judge", "judge", "harvest"]);
-		const { value: result } = JSON.parse(resumed.stdout[1] ?? "");
-		expect(result.items[0].result.score).toBe(1);
-		const worktree = worktreeOf(first.id);
-		expect(git(worktree, "rev-list", "--count", `${start}..HEAD`)).toBe("1");
-		expect(git(worktree, "log", "-1", "--format=%B").trim()).toBe(`${COMMIT.subject}\n\n${COMMIT.body}`);
-		const reflog = git(worktree, "reflog", "--format=%gs").split("\n");
-		expect(reflog.filter((line) => line === "commit: fix: judge findings of part 1")).toHaveLength(1);
-		expect(await readFile(join(worktree, "README.md"), "utf8")).toBe(FIX);
-	});
-
-	it("asks about an item that the fix round keeps rejected, ships it on keep, and repeats no call", async () => {
-		const run = await workflows(["campaign", GOAL], {
-			cwd: repo,
-			script: { items: [[FIRST, SECOND]], edits: [FIXED, FIX], judge: [REJECTED_Q1, REJECTED_Q1] },
+			script: { items: [[FIRST, SECOND]], edits: [FIXED], verdicts: ["FIX"] },
 		});
 
 		expect(run.code).toBe(3);
 		const worktree = worktreeOf(run.id);
-		const head = git(worktree, "rev-parse", "--short", "HEAD");
-		expect(run.stdout).toEqual([`run ${run.id}`, stillRejected(head)]);
-		expect(git(worktree, "rev-list", "--count", `${start}..HEAD`)).toBe("1");
-		expect(run.model.count("rundown")).toBe(0);
-		expect(existsSync(join(runs(), run.id ?? "", "item-1", "item.patch"))).toBe(false);
-		expect(await todosOf(run.id)).toEqual([
-			{ id: 1, text: "Fix the README typo", state: "doing" },
-			{ id: 2, text: "Add a thanks line", state: "open" },
-		]);
-		const reflog = git(worktree, "reflog", "--format=%gs");
-
-		const kept = await workflows(["resume", run.id ?? "", "--answer", "keep", "--json"], {
-			cwd: root,
-			script: { edits: [THANKED], commit: [THANKS] },
-		});
-
-		expect(kept.code).toBe(0);
-		expect(kept.model.calls.map((call) => call.kind)).toEqual([...SHIP, "judge", "harvest"]);
-		const { value: result, report } = JSON.parse(kept.stdout[1] ?? "");
-		expect(report[1]).toEqual(expect.stringMatching(new RegExp(`^ {2}${head} ${COMMIT.subject}, judge 0\\.86$`)));
-		expect(report[2]).toBe("    finding 1 FAIL: the typo stays.");
-		expect(report[3]).toEqual(itemLine(THANKS.subject));
-		expect(result.items[0].kept).toBe(true);
-		expect(result.items[1]).not.toHaveProperty("kept");
-		expect(git(worktree, "rev-list", "--count", `${start}..HEAD`)).toBe("2");
-		expect(git(worktree, "reflog", "--format=%gs").endsWith(reflog)).toBe(true);
-		expect(await todosOf(run.id)).toEqual([
-			{ id: 1, text: "Fix the README typo", state: "done" },
-			{ id: 2, text: "Add a thanks line", state: "done" },
-		]);
-	});
-
-	it("runs a fix round on the words of the user's answer, and ships the item", async () => {
-		const run = await workflows(["campaign", GOAL], {
-			cwd: repo,
-			script: { items: [[FIRST]], edits: [FIXED, FIX], judge: [REJECTED_Q1, REJECTED_Q1] },
-		});
-
-		expect(run.code).toBe(3);
-		const worktree = worktreeOf(run.id);
-		expect(run.stdout[1]).toBe(stillRejected(git(worktree, "rev-parse", "--short", "HEAD")));
-		const before = git(worktree, "reflog", "--format=%gs");
-
-		const fixed = await workflows(["resume", run.id ?? "", "--answer", "fix: Put a comma after Hello", "--json"], {
-			cwd: root,
-			script: { edits: [COMMA], commit: [COMMIT] },
-		});
-
-		expect(fixed.code).toBe(0);
-		expect(fixed.model.calls.map((call) => call.kind)).toEqual(["implement", "commit", "judge", "judge", "harvest"]);
-		expect(fixed.model.find("implement")?.prompt).toContain("## Judge findings\n\n- Put a comma after Hello");
-		const { value: result } = JSON.parse(fixed.stdout[1] ?? "");
-		expect(result.items[0].result.score).toBe(1);
-		expect(result.items[0]).not.toHaveProperty("kept");
-		expect(await readFile(join(worktree, "README.md"), "utf8")).toBe(COMMA);
-		expect(git(worktree, "rev-list", "--count", `${start}..HEAD`)).toBe("1");
-		// Each of the two fix rounds makes one fix commit before its squash.
-		const reflog = git(worktree, "reflog", "--format=%gs");
-		expect(reflog.endsWith(before)).toBe(true);
-		const fixes = reflog.split("\n").filter((line) => line === "commit: fix: judge findings of part 1");
-		expect(fixes).toHaveLength(2);
-	});
-
-	it("fails the campaign when the judge of a fix round fails, and judges the item again on resume", async () => {
-		const failing = "1 PASS\n2 PASS";
-
-		const run = await workflows(["campaign", GOAL], {
-			cwd: repo,
-			script: {
-				items: [[FIRST]],
-				edits: [FIXED, FIX],
-				commit: [COMMIT],
-				judge: [REJECTED_Q1, failing, failing, failing],
-			},
-		});
-
-		expect(run.code).toBe(1);
-		expect(run.stderr.at(-2)).toMatch(/^failed Fix the README: child run \S+ failed: the answer did not call respond$/);
-		expect(run.model.count("implement")).toBe(2);
-		expect(run.model.count("rundown")).toBe(0);
-
-		const resumed = await workflows(["resume", run.id ?? "", "--json"], { cwd: root });
-
-		expect(resumed.code).toBe(0);
-		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["judge", "judge", "harvest"]);
-		const { value: result } = JSON.parse(resumed.stdout[1] ?? "");
-		expect(result.items[0].result.score).toBe(1);
-		expect(result.items[0]).not.toHaveProperty("kept");
-		expect(await readFile(join(worktreeOf(run.id), "README.md"), "utf8")).toBe(FIX);
-	});
-
-	it("asks again on an unknown answer about an item still rejected", async () => {
-		const run = await workflows(["campaign", GOAL], {
-			cwd: repo,
-			script: { items: [[FIRST]], edits: [FIXED, FIX], judge: [REJECTED_Q1, REJECTED_Q1] },
-		});
-
-		expect(run.code).toBe(3);
-		const head = git(worktreeOf(run.id), "rev-parse", "--short", "HEAD");
-
-		for (const answer of ["maybe", "fix:  "]) {
-			const asked = await workflows(["resume", run.id ?? "", "--answer", answer], { cwd: root });
-
-			expect(asked.code).toBe(3);
-			expect(asked.stdout[1]).toBe(`Unknown answer: ${answer.trim()}\n\n${stillRejected(head)}`);
-			expect(asked.model.calls).toEqual([]);
-		}
-	});
-
-	it("resets to the start commit on the answer reset about an item still rejected, and stops on the answer stop", async () => {
-		const run = await workflows(["campaign", GOAL], {
-			cwd: repo,
-			script: { items: [[FIRST, SECOND]], edits: [FIXED, FIX], judge: REJECTED_Q1 },
-		});
-
-		expect(run.code).toBe(3);
-		const worktree = worktreeOf(run.id);
-		expect(run.stdout[1]).toBe(stillRejected(git(worktree, "rev-parse", "--short", "HEAD")));
-		expect(run.model.calls.map((call) => call.kind)).toEqual(["split", ...SHIP, "implement", "commit", "judge"]);
-
-		const reset = await workflows(["resume", run.id ?? "", "--answer", "Reset"], { cwd: root });
-
-		expect(reset.code).toBe(3);
 		const patch = join(runs(), run.id ?? "", "item-1", "item.patch");
-		expect(reset.stdout).toEqual([
+		expect(run.stdout).toEqual([
 			`run ${run.id}`,
 			[
 				"Rundown 1: the item failed.",
-				"Fix round: still rejected after one fix round\n- 1 FAIL: the typo stays.",
 				"Suggestions:\n- Split the item.",
 				"Proposed parts:",
 				`Patch of the failed part: ${patch}`,
@@ -805,13 +470,21 @@ describe("workflows campaign", () => {
 		]);
 		expect(git(worktree, "rev-parse", "HEAD")).toBe(start);
 		expect(existsSync(patch)).toBe(true);
-		expect(reset.model.calls.map((call) => call.kind)).toEqual(["rundown"]);
-		const rundown = reset.model.find("rundown")?.prompt;
-		expect(rundown).toContain("## status\nshipped, judge rejected, still rejected after one fix round\n");
-		expect(rundown).toContain("## findings\n1 FAIL");
+		expect(run.model.calls.map((call) => call.kind)).toEqual([
+			"split",
+			"research",
+			"plan",
+			"implement",
+			"review",
+			"findings",
+			"rundown",
+		]);
+		const rundown = run.model.find("rundown")?.prompt;
+		expect(rundown).toContain("## status\nstopped\n");
+		expect(rundown).toContain("## findings\nFindings 1");
 		expect(rundown).toContain(`## remaining\n${JSON.stringify([SECOND])}`);
 		expect(rundown).toMatch(
-			/\n## memory\n#0 part 1 planner: [^\n]*\n#1 part 1 implementer r1: [^\n]*\n#2 part 1 implementer r2: [^\n]*\n#3 campaign: part 1 failed and was reset: its notes describe code that is gone\n/,
+			/\n## memory\n#0 part 1 planner: [^\n]*\n#1 part 1 implementer r1: [^\n]*\n#2 part 1 reviewer r1: [^\n]*\n#3 campaign: part 1 failed and was reset: its notes describe code that is gone\n/,
 		);
 		expect(rundown).toContain(`## patch\n${patch}`);
 
@@ -836,72 +509,33 @@ describe("workflows campaign", () => {
 		expect(result.rundown).toBe("Rundown 1: the item failed.");
 		expect(await todosOf(run.id)).toEqual(dropped);
 		git(worktree, "apply", "--index", patch);
-		// The patch is the whole change of the item, with the commit of its fix round.
-		expect(await readFile(join(worktree, "README.md"), "utf8")).toBe(FIX);
+		// The patch is the whole change of the part.
+		expect(await readFile(join(worktree, "README.md"), "utf8")).toBe(FIXED);
 	});
-
-	it("resets and asks when a child run of the fix round fails, and does not run it again on resume", async () => {
-		const hook = join(repo, ".git", "hooks", "commit-msg");
-		await writeFile(
-			hook,
-			"#!/bin/sh\nif grep -q '^fix: judge findings' \"$1\"; then echo 'lint failed' >&2; exit 1; fi\n",
-		);
-		await chmod(hook, 0o755);
-
-		const run = await workflows(["campaign", GOAL], {
-			cwd: repo,
-			script: { items: [[FIRST, SECOND]], edits: [FIXED, FIX], judge: [REJECTED_Q1] },
-		});
-
-		expect(run.code).toBe(3);
-		const failed = /\n\nFix round: the fix round failed: child run \S+ failed: sh -c failed: lint failed\n\n/;
-		expect(run.stdout[1]).toMatch(failed);
-		expect(run.model.calls.map((call) => call.kind)).toEqual(["split", ...SHIP, "implement", "rundown"]);
-		const rundown = run.model.find("rundown")?.prompt;
-		expect(rundown).toMatch(/## status\nshipped, judge rejected, the fix round failed: child run \S+ failed: /);
-		expect(rundown).toContain("## findings\n1 FAIL: the typo stays.");
-		const worktree = worktreeOf(run.id);
-		expect(git(worktree, "rev-parse", "HEAD")).toBe(start);
-		const reflog = git(worktree, "reflog", "--format=%gs");
-
-		const stopped = await workflows(["resume", run.id ?? "", "--answer", "stop"], { cwd: root });
-		expect(stopped.code).toBe(1);
-		expect(stopped.model.calls.map((call) => call.kind)).toEqual(["harvest"]);
-		expect(git(worktree, "reflog", "--format=%gs")).toBe(reflog);
-	});
-
-	it("resumes between the reset of a failed fix round and its question, and repeats no Git step", async () => {
-		const hook = join(repo, ".git", "hooks", "commit-msg");
-		await writeFile(
-			hook,
-			"#!/bin/sh\nif grep -q '^fix: judge findings' \"$1\"; then echo 'lint failed' >&2; exit 1; fi\n",
-		);
-		await chmod(hook, 0o755);
-
-		const first = await workflows(["campaign", GOAL], {
+	it("resumes between the reset of a failed part and its question, and repeats no Git step", async () => {
+		const first = await workflows(["campaign", "--rounds", "1", GOAL], {
 			cwd: repo,
 			script: {
 				items: [[FIRST, SECOND]],
-				edits: [FIXED, FIX],
-				judge: [REJECTED_Q1],
+				edits: [FIXED],
+				verdicts: ["FIX"],
 				interruptAt: { kind: "rundown", nth: 1 },
 			},
 		});
 
 		expect(first.code).toBe(130);
 		const worktree = worktreeOf(first.id);
+		expect(git(worktree, "rev-parse", "HEAD")).toBe(start);
 		const reflog = git(worktree, "reflog", "--format=%gs");
 
 		const resumed = await workflows(["resume", first.id ?? ""], { cwd: root });
 
 		expect(resumed.code).toBe(3);
-		const failed = /\n\nFix round: the fix round failed: child run \S+ failed: sh -c failed: lint failed\n\n/;
-		expect(resumed.stdout[1]).toMatch(failed);
+		expect(resumed.stdout[1]).toMatch(/^Rundown 1: the item failed\.\n\n/);
 		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["rundown"]);
 		expect(git(worktree, "reflog", "--format=%gs")).toBe(reflog);
 		expect(git(worktree, "rev-parse", "HEAD")).toBe(start);
 	});
-
 	it("distils the lessons of the campaign once, at its end, and none in its items", async () => {
 		const run = await workflows(["campaign", "--json", GOAL], {
 			cwd: repo,
@@ -930,12 +564,10 @@ describe("workflows campaign", () => {
 		expect(outcome).not.toContain('"memory"');
 	});
 
-	it("distils the lessons of a campaign stopped at an item still rejected", async () => {
-		const judge = { answers: ["FAIL", ...Array(6).fill("PASS")], findings: ["1 FAIL: the typo stays."] };
-
-		const run = await workflows(["campaign", GOAL], {
+	it("distils the lessons of a campaign stopped at the rundown question", async () => {
+		const run = await workflows(["campaign", "--rounds", "1", GOAL], {
 			cwd: repo,
-			script: { items: [[FIRST, SECOND]], edits: [FIXED, FIX], judge },
+			script: { items: [[FIRST, SECOND]], edits: [FIXED], verdicts: ["FIX"] },
 		});
 
 		expect(run.code).toBe(3);
@@ -949,25 +581,24 @@ describe("workflows campaign", () => {
 		expect(stopped.code).toBe(1);
 		expect(stopped.stdout.slice(1)).toEqual([
 			`stopped Fix the README at part 1: ${worktreeOf(run.id)}`,
+			"Rundown 1: the item failed.",
 			lessonLine(run.id),
 		]);
 		const json = await workflows(["resume", run.id ?? "", "--json"], { cwd: root });
 		const { value: result } = JSON.parse(json.stdout[1] ?? "");
 		expect(result).toMatchObject({
 			status: "stopped",
+			rundown: "Rundown 1: the item failed.",
 			lessons: [lessoned(run.id)],
 			change: { repository: await realpath(repo), branch: `campaign/${run.id}` },
 		});
-		expect(result).not.toHaveProperty("rundown");
-		expect(git(worktreeOf(run.id), "rev-parse", "HEAD")).not.toBe(start);
-		// The fix round squashed the item again: the stopped item has the commit of the fix round.
-		expect(result.items[0].result.head).toBe(git(worktreeOf(run.id), "rev-parse", "--short", "HEAD"));
+		expect(result.items[0].result.status).toBe("stopped");
+		expect(git(worktreeOf(run.id), "rev-parse", "HEAD")).toBe(start);
 		expect(await todosOf(run.id)).toEqual([
 			{ id: 1, text: "Fix the README typo", state: "dropped" },
 			{ id: 2, text: "Add a thanks line", state: "open" },
 		]);
 	});
-
 	it("resets to the last shipped commit after a stopped item, and goes on with the answer", async () => {
 		const sign = "# Sign the README\n\nEnd the README with a name.";
 
@@ -984,7 +615,7 @@ describe("workflows campaign", () => {
 		const rundown = run.model.find("rundown")?.prompt;
 		expect(rundown).toContain("## handoff\nProblem: README.md says wrold.");
 		expect(rundown).toContain(
-			`## shipped\n${JSON.stringify([{ item: FIRST, commit: git(worktree, "rev-parse", "--short", "HEAD"), divergence: "none" }])}`,
+			`## shipped\n${JSON.stringify([{ item: FIRST, commit: git(worktree, "rev-parse", "--short", "HEAD") }])}`,
 		);
 		expect(rundown).toContain(`## remaining\n${JSON.stringify([sign])}`);
 		expect(await todosOf(run.id)).toEqual([
@@ -1117,33 +748,6 @@ describe("workflows campaign", () => {
 		const reflog = git(worktree, "reflog", "--format=%gs").split("\n");
 		expect(reflog.filter((line) => line === `commit: ${COMMIT.subject}`)).toHaveLength(1);
 		expect(git(worktree, "rev-list", "--count", `${start}..HEAD`)).toBe("2");
-	});
-
-	it("adds the divergence of an item to its item line, unless it is none", async () => {
-		const diverged = { ...PASSING_JUDGE, divergence: "The README also thanks the team." };
-
-		const run = await workflows(["campaign", "--json", GOAL], {
-			cwd: repo,
-			script: {
-				items: [[FIRST, SECOND]],
-				edits: [FIXED, THANKED],
-				commit: [COMMIT, THANKS],
-				judge: [PASSING_JUDGE, diverged],
-			},
-		});
-
-		expect(run.code).toBe(0);
-		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
-		expect(report.slice(1, 3)).toEqual([
-			itemLine(COMMIT.subject),
-			expect.stringMatching(
-				new RegExp(`^ {2}[0-9a-f]+ ${THANKS.subject}, judge 1\\.00, divergence The README also thanks the team\\.$`),
-			),
-		]);
-		expect(result.items.map(({ result }: { result: { divergence: string } }) => result.divergence)).toEqual([
-			"none",
-			diverged.divergence,
-		]);
 	});
 
 	it("renames the campaign branch with a suffix when the name of the split subject exists", async () => {

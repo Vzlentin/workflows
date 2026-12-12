@@ -18,8 +18,9 @@ workflow scripts. Every workflow script is a command: `workflows <wf>` runs `.wo
 the top of the script declares its arguments. See [Workflow scripts](#workflow-scripts). `workflows/scripts/ship.js` and
 `workflows/scripts/campaign.js` are scripts of the package. `ship` selects the repository and creates the worktree, through its
 `meta`, then runs in the worktree the child runs `workflows/scripts/rpi.js` and `workflows/scripts/thermoloop.js`, the commit
-message turn and the squash, and the child run `workflows/scripts/judge.js` on the squashed commit. `campaign` does the same, runs
-`workflows/scripts/ship.js` once for each work item, and `workflows/scripts/judge.js` once on the change of all the items.
+message turn and the squash, and the child run `workflows/scripts/judge.js` on the squashed commit. `campaign` creates the
+worktree in the same way, runs `workflows/scripts/ship.js` with no judge once for each work item, and
+`workflows/scripts/judge.js` once on the change of all the items.
 When that judge rejects the change, `campaign` runs `workflows/scripts/thermoloop.js` once on that change, and `judge.js` again.
 
 ```text
@@ -92,7 +93,7 @@ Each implement step logs the size of the round's change, `+<insertions> -<deleti
 changes`; each review step logs `SHIP`, `FIX` or `ESCALATE`. A failed commit message turn logs `commit message failed on <subject>:
 <error>, so the message is the subject of the item`. After the squash, the run logs `commit <commit> <subject>`, or
 `nothing to commit since <commit>` when the work changed nothing since its start. Then the judge step logs
-`judge <score>`. See the example of [Campaign](#campaign).
+`judge <score>`. See also the example of [Campaign](#campaign), whose parts have no judge step.
 
 The research session gets the work item and writes a research document: what the code that the work item touches
 does today, with `path:line` references, the patterns and tests of that area, and open questions. The document also
@@ -268,7 +269,7 @@ workflows fix --start 1a2b3c4 item.md
 
 `workflows fix` is the fix round of a work item that a judge rejected, in the current directory. It has no worktree of
 its own. Its step is `fix`. `--start`, which it needs, is the commit that the change of the item starts from, and
-`--round`, default 1, is the round of the implementer's notes. A caller, as `campaign` is, also gives `findings`, the
+`--round`, default 1, is the round of the implementer's notes. A caller also gives `findings`, the
 judge's findings as a list of lines, `message`, the commit message of the implement turn, and `memory`, the `ref` of a
 run memory to go on with. It runs the child run `implement` with the work item, then `## Judge findings` with one
 `- <finding>` line for each finding, as the plan, from `--start`. Then a new `implementer` session writes the commit
@@ -444,14 +445,14 @@ workflows campaign --repo calibre --base develop --rounds 2 "Make the docs compl
 
 The goal comes from one argument or from stdin, as the work item of `ship` does, and `--repo`, `--base`, `--rounds`
 and `--prompts` work as for `ship`. `--rounds` applies to each part. Errors name the goal, such as `the goal is empty`.
-When the judge of a part fails, the part's ship fails, so the campaign fails, and a resume judges the part again.
 
 In the step `split`, a planner session splits the goal into parts with the `split` prompt, and answers through
 `respond` with a `subject`, a Conventional Commit subject for the whole goal, and the parts as `items`. A part is a
 todo of the run, not an item of the board of the project; the split schema and the result call it `item`. The step logs
 the number of parts, such as `2 parts`. Then each
 part ships in turn, in one worktree on the branch `campaign/<run-id>`, or `--branch`: the research, the plan, the rounds, the
-review, the squash and the judge of `workflows/scripts/ship.js`, from the commit that the part before it made. So each shipped
+review and the squash of `workflows/scripts/ship.js`, with `judge: false`, from the commit that the part before it made. No
+part gets its own judge: only the campaign judge below judges the change. So each shipped
 part is one commit, with the commit message that its own commit turn wrote, as in `ship`. No `ship/<run-id>` branch is made,
 and nothing is merged or pushed. Each part is a ship child run, with its own
 run ID and run directory, in the store of the campaign run: see `run` in [the script API](#the-script-api).
@@ -466,11 +467,10 @@ The list of todos of the campaign run, as in [Todos](#todos), has one todo for e
 The text of the todo is the subject of the part, as the part step shows it:
 
 - After each split, the run adds the todos of its parts, with the state `open`.
-- At its part step, the todo of the part becomes `doing`. It stays `doing` during the fix rounds of the part, and while
-  the run waits for an answer about the part.
-- When the part ships, also after a fix round or on the answer `keep`, its todo becomes `done`.
+- At its part step, the todo of the part becomes `doing`.
+- When the part ships, its todo becomes `done`.
 - When the run resets the part, its todo becomes `dropped` at the reset, before the rundown question. When the user
-  stops the campaign at the part, its todo is `dropped`, and the todos of the parts after it stay `open`.
+  stops the campaign at that question, the todos of the parts after it stay `open`.
 - When an answer to the rundown question makes a new split, the todos of the remaining parts of the old split become
   `dropped` before the step `split`, and the new split adds one todo for each of its parts.
 
@@ -498,8 +498,6 @@ the split after it. The steps and log lines of the part's ship run are under the
   ✓ round 1/3: review  35s
     SHIP
   commit a1b2c3d fix: correct the README typo
-  ✓ judge  19s
-    judge 1.00
 ◉ part 2/2: Add a thanks line
   ✓ research  28s
   ◉ plan
@@ -514,11 +512,9 @@ terminal and in Pi they move under the part step when it comes.
   worktree is not on <branch> (HEAD <commit>), and HEAD does not contain the last shipped commit: check out the
   campaign branch and resume`. So `change` of the result always has the campaign branch.
 - When every part shipped, the step `all <n> part(s)` runs the child run `judge` on the change of the whole campaign,
-  from the start commit to the last part, against the goal: the judge of a part sees only its part, and not how the
-  parts fit together. The command prints
+  from the start commit to the last part, against the goal. It is the only judge of the campaign. The command prints
   `<status> <subject> in <n> part(s), judge <score>, <commit>` with the commit of the last part, then one line
-  `  <commit> <commit subject>, judge <score>` for each shipped part, in order, with
-  `, divergence <divergence>` at the end when the part's divergence is there, not empty and not `none`, then one line
+  `  <commit> <commit subject>` for each shipped part, in order, then one line
   `  finding <finding>` for each finding of the campaign judge, then the lesson lines, then the line `branch <name>` of
   [Branch name](#branch-name), with the `subject` of the last split. The campaign judge gives the status: `done` and
   exit 0 when it judges the change, and `rejected` and exit 1 when it rejects it. The commits and the branch stay in each
@@ -533,61 +529,8 @@ terminal and in Pi they move under the part step when it comes.
   `  first judge <score>, thermoloop <status> after <n> round(s)` follows the first line, with the score of the first
   judge and the status and rounds of the thermoloop. When the first judge judges the change, no thermoloop runs.
 
-- A part whose ship is `shipped` ships. A part whose ship is `rejected` (a judge with a FAIL answer) and whose judge gave
-  findings gets one fix round: the child run
-  [`fix`](#fix) with the part, `start` at the commit that the part started from, the judge's findings, `round` at
-  the rounds of the part plus 1, the message `fix: judge findings of part <n>` and the run memory of the part. `fix`
-  squashes the change of the part again into one commit with a new commit message, and logs
-  `commit <commit> <commit subject>`. When `fix` is `judged`, with seven PASS answers, the part ships: its result is the
-  ship result with the status `shipped` and the judge fields of the ship result replaced by the `head`, `subject`,
-  `score`, `answers`, `findings` and `divergence` of `fix`. The step `fix` comes
-  under the part step, and its log line and its `judge` step under it:
-
-  ```text
-  ✓ part 1/2: Fix the README typo  6m12s
-    ...
-    commit a1b2c3d fix: correct the README typo
-    ✓ judge  19s
-      judge 0.86
-    ✓ fix  1m20s
-      +1 -1 in 1 file
-      commit b2c3d4e fix: correct the README typo
-      ✓ judge  18s
-        judge 1.00
-  ```
-
-  Otherwise the fix round ends with an outcome: `the fix round failed: <error>` when `fix` is `failed`, `the fix
-  round left no change` when it is `blocked`, `still rejected
-  after one fix round` when it is `rejected` again, and `the fix round ended with the unknown status <status>` for any
-  other status. After a second rejection, the run asks as below; after any other outcome the part fails
-  as below. A judge that fails in the fix round fails `fix`, so the campaign fails, and a resume judges the part again.
-- When a part's ship is `rejected` with no findings, or its fix round ends
-  rejected again, the part is one squashed commit, and the run asks the question of
-  [Input](#input), with no reset, no patch and no rundown:
-
-  ```text
-  Part <n> <status>: <commit> <commit subject>
-
-  Findings:
-  - <finding>
-
-  How should the campaign continue? Answer keep to ship the part as it is, fix: <words> for one more fix round on your words, or reset to reset the part and get a rundown. Answer stop to end the campaign and keep the commit.
-  ```
-
-  `<status>` is the status of the `rundown` input below. The findings are those of the last judge that gave some, and
-  the block is left out when there are none. The command prints the question and exits 3 with the status `waiting`.
-  The run trims the answer, and matches `keep`, `reset`, `stop` and the prefix `fix:` in any case:
-  - `keep` ships the part as it is: its entry in `items` gets `"kept": true` and `findings`, the findings of the
-    question, and its part line in the `done` report is followed by one line `    finding <finding>` for each of them.
-  - `fix: <words>`, with words that are not empty, runs one more fix round as above, with the words as its one finding
-    and `round` one more than the fix round before it. A judged change ships the part, a rejected one
-    asks again, and any other outcome fails the part as below.
-  - `reset` fails the part as below.
-  - `stop` prints `stopped <subject> at part <n>: <worktree>`, then the lesson lines, and exits 1.
-    The commit of the part and the branch stay, and the result has no `rundown`.
-  - Any other answer asks the same question again, after the line `Unknown answer: <answer>` and an empty line.
-- When a part is blocked, stopped or escalated, its fix round fails, leaves no change or ends with an unknown status, or the
-  answer to the question above is `reset`, the part fails. The run writes the change of the part, from
+- A part whose ship is `shipped` ships.
+- When a part's ship ends with any other status, such as `blocked`, `stopped` or `escalated`, the part fails. The run writes the change of the part, from
   the commit that the part started from to `HEAD`, as `item-<n>/item.patch` in the run directory. It checks that the
   commit that the part started from is the last shipped commit, or the start commit when no part shipped, and that
   `HEAD` contains it; else the run fails with `HEAD <commit> does not contain the last shipped commit <commit>: the
@@ -597,13 +540,11 @@ terminal and in Pi they move under the part step when it comes.
   its repository: the campaign cleans only its own worktree`, and removes no file. Then it removes the untracked files
   of the worktree with `git clean -fd`, and adds the note `campaign: part <n>
 failed and was reset: its notes describe code that is gone` to the run memory. Then a new planner session gets the
-  `rundown` prompt with the inputs `goal`, `shipped` (the shipped parts, each one as `{ item, commit, divergence }`, as JSON), `item`, `status`
-  (the ship status, or `shipped, judge rejected`, with `, <outcome>`
-  of the fix round after it when the part had one), `reply` (the reply of the fix round's implementer after a fix round that has one), `handoff`, `findings` (the findings of the
-  fix round's judge when it gave some, or of the last review of a stopped or escalated part), `reason` (the reason of the reviewer of an escalated part), `memory` (the notes of the run memory of the campaign, as `#<k> <note>` lines), `remaining` (the
+  `rundown` prompt with the inputs `goal`, `shipped` (the shipped parts, each one as `{ item, commit }`, as JSON), `item`, `status`
+  (the ship status), `reply` (the reply of the part's last implementer when the ship result has one), `handoff`, `findings` (the findings
+  of the last review of a stopped or escalated part), `reason` (the reason of the reviewer of an escalated part), `memory` (the notes of the run memory of the campaign, as `#<k> <note>` lines), `remaining` (the
   remaining parts, as JSON) and `patch` (the path of `item-<n>/item.patch`, when the part changed something). Empty inputs are left out. It answers through `respond` with a rundown, suggestions and proposed parts.
-  The run asks the question of [Input](#input): the question summary, which is the rundown, `Reason: <reason>` for an escalated part, after a fix round
-  `Fix round: <outcome>` with one `- <finding>` line for each finding of the fix round's judge, `Suggestions:` with one
+  The run asks the question of [Input](#input): the question summary, which is the rundown, `Reason: <reason>` for an escalated part, `Suggestions:` with one
   `- <suggestion>` line each, `Proposed parts:` with the numbered parts, and `Patch of the failed part: <path>` when
   the patch exists, then `How should the campaign continue? Answer stop to end it.` The command prints
   the question and exits 3 with the status `waiting`. Continue with `workflows resume <run-id> --answer <text>`.
@@ -619,10 +560,9 @@ failed and was reset: its notes describe code that is gone` to the run memory. T
 parts. The number of the part step counts every part that ran. The result is
 `{ "status": "done", "subject", "head", "score", "findings", "change", "items": [{ "item", "result" }], "lessons" }`,
 where `score` and `findings` are those of the last campaign judge, as in a ship result, with the status `rejected` when the
-last campaign judge rejected the change, or `{ "status": "stopped", "items", "rundown", "lessons", "change" }`,
-with no `rundown` when the user stopped at the question about a part still rejected. A part that the user kept has `"kept": true` and `findings`. The `result` of
-each shipped part, and of the failed part in a stopped result, is its `ship` result, with its `divergence` and its child run ID as
-`runId`, and after a fix round that shipped, that the user kept or at which the user stopped, the `head`, `subject` and judge fields of the last fix round. `head` is the commit of the last part, or the branch head
+last campaign judge rejected the change, or `{ "status": "stopped", "items", "rundown", "lessons", "change" }`. The
+`result` of each shipped part, and of the failed part in a stopped result, is its `ship` result with no judge fields, and
+its child run ID as `runId`. `head` is the commit of the last part, or the branch head
 after the thermoloop when one ran, and `change` has the main
 checkout and the branch that the worktree ends on, as [Branch name](#branch-name) gives it.
 
@@ -1445,7 +1385,7 @@ that host from any directory.
 Resume continues the pending work in the host. For a script, see [Saved inputs and resume](#saved-inputs-and-resume).
 For `ship`, it uses the work item, repository, start commit, `workflows/scripts/ship.js`, prompts and round limit
 that the run saved before it started, and the agents tables of the resume. `campaign` does the same with its goal and `workflows/scripts/campaign.js`: the split,
-the splits, the shipped items, the fix rounds, the questions and the rundown are not run again. It does not read the work item file again, select or clone the
+the splits, the shipped items, the questions and the rundown are not run again. It does not read the work item file again, select or clone the
 repository again, or create another branch. Answered turns are not sent to the model again. A turn that was in
 progress is sent again.
 

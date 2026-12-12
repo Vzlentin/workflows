@@ -2,7 +2,7 @@
 // the commit message turn on the judge's findings and the squash of the item from `start`. When the squashed commit has
 // the same tree and message as `HEAD` before the round, the round is `blocked`: `HEAD` goes back and no judge runs.
 // Else `judgeCommit` runs a new judge on the squashed commit.
-// `campaign.js` runs it in its worktree. A caller gives `start`, the commit that the item started from, `findings`, the
+// It runs in the current directory. A caller gives `start`, the commit that the item started from, `findings`, the
 // judge's findings as an array of lines, `message`, the commit message of the implement turn before the squash,
 // `round`, the round of the implementer's notes, and may give `memory`, the `ref` of a run memory to go on with. A
 // failure before the judge is a result of this run, `failed`, so that the caller saves it and a resume does not run the
