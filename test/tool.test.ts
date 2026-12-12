@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { outcomeText, runCli, Steps } from "../src/tool.ts";
+import { DESCRIPTION, outcomeText, runCli, Steps } from "../src/tool.ts";
 
 /** The command that runs `script` with `/bin/sh -c`; the args of a call are `$1`, `$2`, … */
 function sh(script: string): string[] {
@@ -130,5 +130,17 @@ describe("outcomeText", () => {
 		});
 
 		expect(text.split("\n")).toEqual(["run r1 done, exit 0: 1", whole, `${"x".repeat(3997)}…`]);
+	});
+});
+
+describe("DESCRIPTION", () => {
+	it("names each kept rule and stays short", () => {
+		for (const token of ["name", "script", "resume", "save", "args", "agents", "serves", "background", "cwd"]) {
+			expect(DESCRIPTION).toContain(`\`${token}\``);
+		}
+
+		expect(DESCRIPTION).toContain("only when the user asks for that run");
+		expect(DESCRIPTION).toContain("is not a go");
+		expect(DESCRIPTION.length).toBeLessThanOrEqual(800);
 	});
 });

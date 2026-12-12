@@ -212,38 +212,12 @@ export function succeeded(outcome: WorkflowOutcome): boolean {
 
 export const DESCRIPTION =
 	"Run a durable workflow and wait for its result. Start or resume a run only when the user asks for that run in " +
-	"his message: a contract or a goal file is not a go. Give exactly one of: `name` (a workflow script such as " +
-	"`ship` or `campaign`), `script` (the body of an inline workflow script), `resume` (a run " +
-	"ID), or `save` (keeps the script of a run as a named workflow of the project). With `name` or `script`, the " +
-	"optional `serves` is a label of the run, such as `item:<id>` or `parley:<slug>`, that the host checks; " +
-	"the run does not start when the host refuses the label. A run that serves `item:<id>` runs in the repository of " +
-	"the item, so pass no `repo` then: `repo` is for a run that serves no item. " +
-	"`args` are the arguments of " +
-	"`name` or `script`, each passed as `--<key>`; a script's `meta` declares them. Every run also takes `agents`, " +
-	"`<name>=<provider>/<id>:<thinking>,...` (`*` for every role), the models of its roles above the agents.json " +
-	"tables. For " +
-	"`ship`: `item` (the work item), and optional `repo`, `base`, `rounds` and `prompts`. For `campaign`, which " +
-	"splits a goal into parts and ships each one as a commit on one branch: `goal`, and optional `repo`, " +
-	"`base`, `rounds` and `prompts`. For " +
-	"`thermoloop`, which reviews a change and fixes it in rounds, and `judge`, which scores a change: optional " +
-	"`change`, `item`, `base`, `rounds` (thermoloop only), and `repo`, the path of a local repository to run in. " +
-	"`change` may be a branch name, such as `change.branch` of a result: a branch runs in the worktree that has it " +
-	"checked out, else in a worktree of its own. " +
-	"For `land`, which lands a change on `main` when its CI passes, then sweeps its branch: `change` (a branch, a " +
-	"PR number or a run ID, such as `change.branch` of a result), and optional `wait` (the bound of each CI wait, in seconds). " +
-	"The result value of each of these workflows has `change: { repository, branch }`, the main checkout and the " +
-	"branch of its change. " +
-	"Each `run()` call of a " +
-	"script starts a child run, which a resume of its caller continues. A run goes on in its harness host: " +
-	"Esc detaches from it, and `resume` follows it again. A failed or aborted run stays resumable. With " +
-	"`background: true`, the call returns at once and the result of the run comes later as a message in this " +
-	"conversation, which drives the run: use it for long runs such as `campaign`, or for work that can go on while the " +
-	"conversation continues. `input(question)` in a root run asks the user, as an ask of the host, and stops the " +
-	"run: the tool gives a `waiting` result with the question; answer it with `workflow` `resume: <run-id>` and " +
-	"`answer`, and `input` then returns the answer. `input` in a child run fails. With " +
-	"`name` or `script`, `cwd` is the absolute path of the directory where the run starts: the project scripts, " +
-	"the `.workflows` configuration and the default repository of the run come from it; without it, the run " +
-	"starts in the directory of this conversation.";
+	"his message: a contract or a goal file is not a go. Give exactly one of `name`, `script`, `resume` or `save`. " +
+	"`args` are the arguments of `name` or `script`, each passed as `--<key>`. Every run also takes `agents`, " +
+	"`<name>=<provider>/<id>:<thinking>,...` (`*` for every role), which sets the models of its roles above the " +
+	"agents.json tables. `serves` labels the run, such as `item:<id>`; a refused label starts no run. With `background` " +
+	"set to true, the call returns at once and the result comes later as a message. `cwd` is the directory " +
+	"where the run starts.";
 
 /** `workflows/script.d.ts` of this package: the script API, which the model reads before it writes a script. */
 const SCRIPT_TYPES = fileURLToPath(new URL("../workflows/script.d.ts", import.meta.url));
