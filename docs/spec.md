@@ -634,8 +634,7 @@ safe to repeat, so `workflows resume <run-id>` of a land run that stopped at any
 
 The research, plan, implement, review and judge sessions use the roles `researcher`, `planner`, `implementer`,
 `reviewer` and `judge`. A role takes its model and thinking level from `--agents` and the agents tables, else from the host
-agent: the Pi default model and thinking level. The package table gives the role `summarizer` the thinking level `low` and
-nothing else, and no package script uses that role. The commit message session sets the thinking level `low` in its call. See [Roles](#roles). Every session gets the same tools, and the same instructions: the session is not the
+agent: the Pi default model and thinking level. The commit message session sets the thinking level `low` in its call. See [Roles](#roles). Every session gets the same tools, and the same instructions: the session is not the
 user's main agent. Like every workflow script, `ship` and `campaign` read the scripts, prompts and agents table of the
 package and of the project folder `.workflows/` of the current directory, also when `--repo` selects another
 repository. See [Workflow scripts](#workflow-scripts). `{ "planner": { "model": "openai/gpt-5" } }` in
@@ -1160,7 +1159,7 @@ first:
 2. The run: `--agents <name>=<provider>/<id>:<thinking>,...` of the command, or `args.agents` of the `workflow` tool.
 3. `<repo>/.workflows/agents.json`, in the project folder.
 4. `$XDG_CONFIG_HOME/workflows/agents.json`, or `~/.config/workflows/agents.json` without `XDG_CONFIG_HOME`.
-5. `workflows/agents.json` of the package: `{ "summarizer": { "thinking": "low" } }`.
+5. `workflows/agents.json` of the package: an empty table, `{}`.
 6. The host agent of harness: the Pi default model and thinking level.
 
 ```json

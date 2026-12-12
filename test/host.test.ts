@@ -1513,14 +1513,14 @@ return [one, two, three].join(", ")`,
 		await writeFile(
 			join(root, "roles.js"),
 			`await agent("Script: one")
-await agent("Script: two", { as: "summarizer" })
+await agent("Script: two", { as: "unlisted" })
 return "done"`,
 		);
 		const plain = await workflows(["roles.js"], { cwd: root });
 		expect(plain.code).toBe(0);
 		expect(plain.model.calls.map((call) => [call.model, call.thinking])).toEqual([
 			["claude-haiku-5", "medium"],
-			["claude-haiku-5", "low"],
+			["claude-haiku-5", "medium"],
 		]);
 
 		await mkdir(join(root, ".workflows"), { recursive: true });
