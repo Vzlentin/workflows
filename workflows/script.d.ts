@@ -302,26 +302,13 @@ type MemoryRef = {
 };
 
 /**
- * A lesson of a run: when it applies, what to do instead of what, and the run and notes that it rests on. `evidence` is
- * `run:<run ID> <references>`: the script writes the run part, and the references are the note numbers of the model.
- */
-type Lesson = { cue: string; lesson: string; evidence: string };
-
-/**
  * The run memory of `ref`: the file `<path>/notes.txt` of `#<k> <note>` lines. Without `ref.path`, opens the store
  * `<runDir>/memory`. A note is the line `[part <item> ]<author>[ r<round>]: <note>`, cut to 280 UTF-8 bytes.
  */
 declare function memory(ref?: MemoryRef): Promise<{
 	readonly ref: MemoryRef & { readonly path: string };
-	/**
-	 * `result` as it is when `ref.path` was given. Else `result` with `lessons` and a report line
-	 * `  lesson <cue>: <lesson> (<evidence>)` for each one. The lessons are `[]` with no turn when there are no notes,
-	 * else 0 to 3 lessons of one `summarizer` turn on the `harvest` prompt with `item`, `result` without its `report` and
-	 * `memory` keys at any depth, the run ID and the notes, with the whitespace runs of each field made one space. The
-	 * evidence is `run:<run ID> <references>`: the script writes the run part, and keeps each token of the model that
-	 * does not start with `run:`.
-	 */
-	finish<T extends { report: string[]; memory?: Json }>(item: string, result: T): Promise<T & { lessons?: Lesson[] }>;
+	/** `result` as it is: the end of a run makes no turn. */
+	finish<T extends { report: string[]; memory?: Json }>(item: string, result: T): Promise<T>;
 	/** Adds each note. A note that runs again on a resume is not added again. */
 	note(author: string, round: number | undefined, notes: readonly string[]): Promise<void>;
 	/**
@@ -351,8 +338,9 @@ declare function commitAll(message: string): Promise<void>;
 declare function squash(start: string, message: string, subject: string): Promise<string>;
 
 /**
- * Writes the commit message of the change from `start` to `HEAD` in one turn of an `implementer` session, with the
- * judge's `findings` lines when there are some, and squashes the change into one commit with it. Returns the short head,
+ * Writes the commit message of the change from `start` to `HEAD` in one turn of an `implementer` session with `low`
+ * thinking, with the judge's `findings` lines when there are some, and squashes the change into one commit with it.
+ * Returns the short head,
  * the commit subject, and `warnings`, the lines that it logged for a script's report. When the turn fails or gives an
  * empty subject, the message is the subject of `item`. A failed turn logs `commit message failed on <subject>: <error>,
  * so the message is the subject of the item`, and that line is the one warning; else `warnings` is empty.

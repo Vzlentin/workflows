@@ -1,6 +1,6 @@
 // The research, the plan and the implement of one work item, committed on its branch. `ship.js` runs it before the
 // review loop of `thermoloop.js`, and a caller may give `memory`, the `ref` of a run memory to go on with. Without it,
-// the run ends with the lessons of its own memory. Every Git step is safe to repeat: a resume runs a step again when its
+// the run opens its own memory. Every Git step is safe to repeat: a resume runs a step again when its
 // result was not saved.
 export const meta = {
 	description: "Research, plan and implement one work item, and commit it on a new branch.",

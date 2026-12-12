@@ -86,9 +86,8 @@ text comes from stdin.
 
 A ship run works on the branch `ship/<run-id>` in its own worktree, and renames the branch at the end. It does not push
 and does not open a pull request. The judge judges the squashed commit and its message. Its result gives the divergence:
-one line from the judge that tells how the commit differs from the work item, or `none`. A ship that is not a campaign part, and a campaign, also give `lessons`: up to 3 lessons of its
-notes, each also a report line. [docs/spec.md](docs/spec.md) describes all the commands, workflow scripts, runs, and the
-`workflow` tool.
+one line from the judge that tells how the commit differs from the work item, or `none`.
+[docs/spec.md](docs/spec.md) describes all the commands, workflow scripts, runs, and the `workflow` tool.
 
 `workflows list --json` gives `labels`, a list of strings: the labels of a run, from `--serves`, such as `item:12`.
 

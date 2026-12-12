@@ -301,8 +301,8 @@ export function showEntries(calls: readonly Shown[], progress: Progress, now: nu
 
 /**
  * The agent of each of `steps`: the first session of `calls` that opened a conversation in the step, or in a child run
- * that a `run` call of the step started, with the step of a call from `stepIndexOf`. The summarizer of a step starts
- * after the session whose note it compresses, so it is never the one.
+ * that a `run` call of the step started, with the step of a call from `stepIndexOf`. A later session of the step starts
+ * after that one, so it is never the one.
  */
 function stepAgents(calls: readonly Shown[], steps: readonly StepView[]): Map<StepView, number> {
 	const sessions: { readonly call: ShownSession; readonly at: readonly StepView[] }[] = [];

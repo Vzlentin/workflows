@@ -5,9 +5,6 @@ import {
 	fake,
 	FIX_COMMIT,
 	git,
-	LESSON,
-	lessoned,
-	lessonLine,
 	progressOf,
 	repository,
 	runsOf,
@@ -43,15 +40,12 @@ describe("workflows thermoloop", () => {
 
 		const run = await workflows(["thermoloop", "--json", "--item", ITEM], {
 			cwd: repo,
-			script: { edits: [THANKED], verdicts: ["FIX", "SHIP"], lessons: [LESSON] },
+			script: { edits: [THANKED], verdicts: ["FIX", "SHIP"] },
 		});
 
 		expect(run.code).toBe(0);
 		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
-		expect(report).toEqual([
-			`approved ${ITEM} in 2 rounds, ${git(repo, "rev-parse", "--short", "HEAD")}`,
-			lessonLine(run.id),
-		]);
+		expect(report).toEqual([`approved ${ITEM} in 2 rounds, ${git(repo, "rev-parse", "--short", "HEAD")}`]);
 		expect(result).toMatchObject({
 			status: "approved",
 			rounds: 2,
@@ -67,15 +61,7 @@ describe("workflows thermoloop", () => {
 			"  SHIP",
 		]);
 		expect(statusesOf(run.stderr)).toEqual(["round 1/3: review", "round 2/3: implement", "round 2/3: review", "-"]);
-		expect(run.model.calls.map((call) => call.kind)).toEqual(["review", "findings", "implement", "review", "harvest"]);
-
-		// A root thermoloop owns its memory, so it ends with the lessons of its notes.
-		expect(result.lessons).toEqual([lessoned(run.id)]);
-		const outcome = /## outcome\n(.*)\n/.exec(run.model.find("harvest")?.prompt ?? "")?.[1] ?? "";
-		expect(run.model.find("harvest")?.prompt).toContain(`## item\n${ITEM}\n`);
-		expect(JSON.parse(outcome)).toMatchObject({ status: "approved", rounds: 2 });
-		expect(JSON.parse(outcome)).not.toHaveProperty("memory");
-		expect(JSON.parse(outcome)).not.toHaveProperty("report");
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["review", "findings", "implement", "review"]);
 
 		// The first round reviews the commits of the branch, with no plan and no reply, and numbers its findings.
 		const dir = join(root, "state", "workflows", "runs", run.id ?? "");
@@ -151,14 +137,7 @@ describe("workflows thermoloop", () => {
 			findings: "Findings 2: replace wrold with world in README.md.",
 		});
 		expect(result).not.toHaveProperty("reason");
-		expect(run.model.calls.map((call) => call.kind)).toEqual([
-			"review",
-			"findings",
-			"implement",
-			"review",
-			"findings",
-			"harvest",
-		]);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["review", "findings", "implement", "review", "findings"]);
 		// The findings of the last round go to a person, not to a next round.
 		expect(run.model.find("findings", 1)?.prompt).toMatch(
 			/^Give every finding of your review, each with its fix\. No round fixes them: a person reads them\.\n\nWhen you are done, answer with respond: text is the findings, /,
@@ -206,19 +185,6 @@ describe("workflows thermoloop", () => {
 
 		expect(run.code).toBe(0);
 		expect(git(repo, "log", "-1", "--format=%B")).toBe("fix: fix the README typo");
-	});
-
-	it("makes no harvest turn and gives no lessons when a SHIP leaves the memory empty", async () => {
-		const run = await workflows(["thermoloop", "--json", "--item", ITEM], {
-			cwd: repo,
-			script: { verdicts: ["SHIP"], lessons: [LESSON] },
-		});
-
-		expect(run.code).toBe(0);
-		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
-		expect(result.lessons).toEqual([]);
-		expect(report).toEqual([`approved ${ITEM} in 1 rounds, ${git(repo, "rev-parse", "--short", "HEAD")}`]);
-		expect(run.model.count("harvest")).toBe(0);
 	});
 
 	it("keeps plain notes, and prints no install warning", async () => {
@@ -277,7 +243,7 @@ describe("workflows thermoloop", () => {
 		const findings = "Findings 1: replace wrold with world in README.md.";
 		expect(result).toMatchObject({ status: "escalated", rounds: 1, reason, findings });
 		expect(report).toEqual([`escalated ${ITEM} after 1 rounds`, reason, findings]);
-		expect(run.model.calls.map((call) => call.kind)).toEqual(["review", "findings", "harvest"]);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["review", "findings"]);
 		expect(run.model.find("findings")?.prompt).toMatch(
 			/^Give every finding of your review, each with its fix\. No round fixes them: a person reads them\.\n\n[\s\S]* `reason` is the decision or the change outside the work item that a person must give, or the contested rebuttal: the finding, the evidence of the reply and why you disagree, in one line\./,
 		);

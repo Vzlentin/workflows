@@ -7,7 +7,7 @@
 // that has that branch, else in a worktree of its own on it; a dirty worktree of that branch fails the run. A caller
 // gives `start`, the commit that its change starts from, with `item`, and may give `plan` and `reply`, the plan and
 // the report of the implement before, `memory`, the `ref` of a run memory to go on with, and `patches`, the folder of
-// the round patches. Without `memory`, the run ends with the lessons of its own memory. `ship.js` runs it after
+// the round patches. Without `memory`, the run opens its own memory. `ship.js` runs it after
 // `rpi.js`, and `campaign.js` after a rejected campaign judge, with `start`, `item`, `rounds`, `memory` and `judged`,
 // the findings of that judge, which only the first review gets.
 // `--repo <path>` runs it in the checkout of that local repository, as from its directory, and commits there.
@@ -97,7 +97,7 @@ let reply = args.reply ?? ""
 // What the last implement round followed: the plan, then the findings that it fixed.
 const handoff = () => [plan, findings === "" ? "" : `## findings\n${findings}`].filter((part) => part !== "").join("\n\n")
 
-// One exit of the loop: the results of the run, with the lessons of its memory.
+// One exit of the loop: the results of the run, with the notes of its memory.
 const end = async (status, rounds, fields, report) =>
 	notes.finish(item, { status, change: ownChange, rounds, ...fields, memory: await noteLines(notes), report })
 

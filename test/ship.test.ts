@@ -19,9 +19,6 @@ import {
 	gateGit,
 	inputsOf,
 	git,
-	LESSON,
-	lessoned,
-	lessonLine,
 	PASSING_JUDGE,
 	REJECTING_JUDGE,
 	piSettings,
@@ -78,7 +75,7 @@ const TOOLS = ["read", "write", "edit", "bash"];
 const HARNESS_TOOLS = ["subagent", "todo", "codemode"];
 
 const answers = (kind: string) =>
-	["plan", "review", "findings", "commit", "judge", "implement", "harvest"].includes(kind) ? ["respond"] : [];
+	["plan", "review", "findings", "commit", "judge", "implement"].includes(kind) ? ["respond"] : [];
 
 const NOTES = [
 	"#0 planner: Plan 1: one word changes.",
@@ -189,10 +186,11 @@ describe("workflows ship", () => {
 			"review",
 			"commit",
 			"judge",
-			"harvest",
 		]);
 
-		for (const call of calls.filter((call) => call.kind !== "harvest")) {
+		expect(run.model.find("commit")?.thinking).toBe("low");
+
+		for (const call of calls.filter((call) => call.kind !== "commit")) {
 			expect(call.thinking).toBe("medium");
 			expect(call.model).toBe("claude-opus-5-5");
 			expect(call.tools).toEqual([...TOOLS, ...HARNESS_TOOLS, ...answers(call.kind)]);
@@ -332,7 +330,6 @@ export default function ({ events }) {
 			"review",
 			"commit",
 			"judge",
-			"harvest",
 		]);
 
 		for (const call of run.model.calls)
@@ -354,7 +351,7 @@ export default function ({ events }) {
 			`blocked Fix the README typo after 1 rounds: ${worktreeOf(run.id)}`,
 			"I found nothing to change.",
 		]);
-		expect(run.model.calls.map((call) => call.kind)).toEqual(["research", "plan", "implement", "harvest"]);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["research", "plan", "implement"]);
 		expect(git(repo, "branch", "--list", `ship/${run.id}`)).toContain(`ship/${run.id}`);
 		expect(git(worktreeOf(run.id), "rev-parse", "HEAD")).toBe(start);
 	});
@@ -369,7 +366,7 @@ export default function ({ events }) {
 		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
 		expect(result).toMatchObject({ status: "shipped", rounds: 1 });
 		expect(report[0]).toMatch(SHIPPED);
-		expect(run.model.calls.map((call) => call.kind)).toEqual(["implement", "review", "commit", "judge", "harvest"]);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["implement", "review", "commit", "judge"]);
 		const prompt = run.model.find("implement")?.prompt ?? "";
 		expect(prompt.split("Fix the README typo")).toHaveLength(2);
 		expect(prompt).toContain("\n\n## plan\nFix the README typo");
@@ -385,7 +382,7 @@ export default function ({ events }) {
 			`blocked Fix the README typo after 1 rounds: ${worktreeOf(run.id)}`,
 			"I found nothing to change.",
 		]);
-		expect(run.model.calls.map((call) => call.kind)).toEqual(["implement", "harvest"]);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["implement"]);
 	});
 
 	it("ships with judge false with no judge turn, and a report line with no judge score", async () => {
@@ -428,14 +425,7 @@ export default function ({ events }) {
 			reason,
 			findings: ["Findings 1: replace wrold with world in README.md."],
 		});
-		expect(run.model.calls.map((call) => call.kind)).toEqual([
-			"research",
-			"plan",
-			"implement",
-			"review",
-			"findings",
-			"harvest",
-		]);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["research", "plan", "implement", "review", "findings"]);
 	});
 
 	it("ends with the status of an rpi run that did not implement, and exits 1 for that undeclared status", async () => {
@@ -487,102 +477,13 @@ export default function ({ events }) {
 				runId: run.id,
 				state: "done",
 				result: { status: "blocked", code: 1 },
-				value: { ...result, report, lessons: [], change },
+				value: { ...result, report, change },
 				report,
 			}),
 		]);
 
 		const item = await workflows(["ship", "--", "--json"], { cwd: repo, script: { edits: [] } });
 		expect(item.stdout.slice(1, 2)).toEqual([expect.stringMatching(/^blocked --json after 1 rounds: /)]);
-	});
-
-	it("distils no lessons by default, with one low summarizer turn at the end", async () => {
-		const run = await workflows(["ship", "--json", "Fix the README typo"], { cwd: repo, script: { edits: [FIXED] } });
-
-		expect(run.code).toBe(0);
-		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
-		expect(result.lessons).toEqual([]);
-		expect(report).toEqual([expect.stringMatching(SHIPPED), `branch ${BRANCH}`]);
-		expect(run.model.calls.map((call) => call.kind).filter((kind) => kind === "harvest")).toEqual(["harvest"]);
-		expect(run.model.calls.at(-1)?.kind).toBe("harvest");
-		expect(run.model.find("harvest")?.thinking).toBe("low");
-	});
-
-	it("distils the lessons of the notes into the result and the report", async () => {
-		const run = await workflows(["ship", "--json", "Fix the README typo"], {
-			cwd: repo,
-			script: { edits: [FIXED], lessons: [LESSON] },
-		});
-
-		expect(run.code).toBe(0);
-		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
-		expect(result.lessons).toEqual([lessoned(run.id)]);
-		expect(report).toEqual([expect.stringMatching(SHIPPED), lessonLine(run.id), `branch ${BRANCH}`]);
-		const prompt = run.model.find("harvest")?.prompt ?? "";
-		expect(prompt).toMatch(
-			/^Distil the lessons of this run\.\n[\s\S]*Answer with respond: lessons\.\n\n## item\nFix the README typo\n\n## outcome\n/,
-		);
-		expect(prompt).toContain(`\n\n## run\n${run.id}\n\n## notes\n${NOTES.slice(0, 2).join("\n")}`);
-		const outcome = JSON.parse(/\n## outcome\n(.*)\n\n## run\n/.exec(prompt)?.[1] ?? "");
-		expect(outcome).toMatchObject({ status: "shipped", subject: COMMIT.subject, divergence: "none" });
-		expect(outcome).not.toHaveProperty("report");
-		expect(outcome).not.toHaveProperty("memory");
-	});
-
-	it("makes the evidence of each lesson name this run, whatever run the model names", async () => {
-		const copied = { ...LESSON, evidence: "run:20260101T000000-abcd1234 #3" };
-		const bare = { ...LESSON, evidence: "#3" };
-
-		const run = await workflows(["ship", "--json", "Fix the README typo"], {
-			cwd: repo,
-			script: { edits: [FIXED], lessons: [copied, bare] },
-		});
-
-		expect(run.code).toBe(0);
-		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
-		const evidence = `run:${run.id} #3`;
-		expect(result.lessons.map((lesson: { evidence: string }) => lesson.evidence)).toEqual([evidence, evidence]);
-		const line = `  lesson When a typo fix: grep the whole repository instead of one file. (${evidence})`;
-		expect(report).toEqual([expect.stringMatching(SHIPPED), line, line, `branch ${BRANCH}`]);
-		expect(run.model.find("harvest")?.prompt).not.toContain("20260101T000000-abcd1234");
-	});
-
-	it("makes no harvest turn when the run memory is empty", async () => {
-		const run = await workflows(["ship", "--json", "Fix the README typo"], {
-			cwd: repo,
-			script: { edits: [FIXED], verdicts: ["SHIP"], silent: true, lessons: [LESSON] },
-		});
-
-		expect(run.code).toBe(0);
-		const { value: result } = JSON.parse(run.stdout[1] ?? "");
-		expect(result.memory).toEqual([]);
-		expect(result.lessons).toEqual([]);
-		expect(run.model.count("harvest")).toBe(0);
-	});
-
-	it("continues a harvest turn interrupted by Ctrl+C, and keeps its lessons at the next resume", async () => {
-		const run = await workflows(["ship", "--json", "Fix the README typo"], {
-			cwd: repo,
-			script: { edits: [FIXED], interruptAt: { kind: "harvest", nth: 1 } },
-		});
-
-		expect(run.code).toBe(130);
-
-		const resumed = await workflows(["resume", run.id ?? "", "--json"], {
-			cwd: repo,
-			script: { edits: [FIXED], lessons: [LESSON] },
-		});
-
-		expect(resumed.code).toBe(0);
-		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["harvest"]);
-		expect(resumed.model.find("harvest")?.prompt).toContain(`## notes\n${NOTES.slice(0, 2).join("\n")}`);
-		const { value: result, report } = JSON.parse(resumed.stdout[1] ?? "");
-		expect(result).toMatchObject({ divergence: "none", lessons: [lessoned(run.id)] });
-		expect(report).toContain(lessonLine(run.id));
-
-		const again = await workflows(["resume", run.id ?? "", "--json"], { cwd: repo, script: { edits: [FIXED] } });
-		expect(again.stdout).toEqual(resumed.stdout);
-		expect(again.model.calls).toEqual([]);
 	});
 
 	it("stops at the round limit, keeps the implementer's own commits, and cuts a long note", async () => {
@@ -607,7 +508,7 @@ export default function ({ events }) {
 			[
 				["research", "plan"],
 				["implement", "review", "findings"],
-				["implement", "review", "findings", "harvest"],
+				["implement", "review", "findings"],
 			].flat(),
 		);
 
@@ -656,7 +557,7 @@ export default function ({ events }) {
 		const resumed = await workflows(["resume", run.id ?? ""], { cwd: repo });
 		expect(resumed.code).toBe(0);
 		expect(resumed.stdout[1]).toMatch(SHIPPED);
-		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["review", "commit", "judge", "harvest"]);
+		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["review", "commit", "judge"]);
 	});
 
 	it("sends a failed turn again on resume, with Pi's retry settings", async () => {
@@ -674,14 +575,7 @@ export default function ({ events }) {
 		const resumed = await workflows(["resume", run.id ?? ""], { cwd: root, script: { edits: [FIXED] } });
 		expect(resumed.code).toBe(0);
 		expect(resumed.stdout).toEqual([`run ${run.id}`, expect.stringMatching(SHIPPED), `branch ${BRANCH}`]);
-		expect(resumed.model.calls.map((call) => call.kind)).toEqual([
-			"plan",
-			"implement",
-			"review",
-			"commit",
-			"judge",
-			"harvest",
-		]);
+		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["plan", "implement", "review", "commit", "judge"]);
 	});
 
 	it("uses the retry settings of Pi's settings, not those of the project", async () => {
@@ -734,7 +628,7 @@ export default function ({ events }) {
 		const resumed = await workflows(["resume", run.id ?? ""], { cwd: repo });
 		expect(resumed.code).toBe(0);
 		expect(resumed.stdout).toEqual([`run ${run.id}`, expect.stringMatching(SHIPPED), `branch ${BRANCH}`]);
-		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["judge", "harvest"]);
+		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["judge"]);
 	});
 
 	it("clones a GitHub repository through gh", async () => {
@@ -1329,8 +1223,6 @@ describe("workflows show", () => {
 					...asks("implementer", 1),
 					call('sh sh -c git reset -q --soft "\\$1" \\|\\| exit; if git diff --cached --quiet; then echo '),
 					call("run judge \\S+"),
-					notes,
-					...asks("summarizer", 1),
 				],
 			],
 			[`${rpiId}/s1`, asks("researcher", 1)],
@@ -1440,12 +1332,8 @@ describe("workflows show", () => {
 		const rpi = calls.find((c: Stored) => c.kind === "run" && c.label.startsWith("rpi "));
 		const thermoloop = calls.find((c: Stored) => c.kind === "run" && c.label.startsWith("thermoloop "));
 
-		// The child runs of a ship get its memory, so only the ship distils lessons.
 		expect(rpi?.end?.result).toMatchObject({ result: { status: "implemented" } });
-		expect(rpi?.end?.result?.result).not.toHaveProperty("lessons");
 		expect(thermoloop?.end?.result).toMatchObject({ result: { status: "approved" } });
-		expect(thermoloop?.end?.result?.result).not.toHaveProperty("lessons");
-		expect(run.model.count("harvest")).toBe(1);
 
 		expect(planner).toEqual({
 			kind: "session",
@@ -1467,7 +1355,7 @@ describe("workflows show", () => {
 });
 
 describe("workflows show --pick", () => {
-	it("picks the agent of each step of a ship run, not the summarizer of its memory", async () => {
+	it("picks the agent of each step of a ship run", async () => {
 		const run = await workflows(["ship", "--repo", ".", "Fix the README typo"], {
 			cwd: repo,
 			script: { edits: [FIXED] },
@@ -1624,7 +1512,7 @@ describe("workflows resume of ship runs", () => {
 			"judge",
 			"  judge 1.00",
 		]);
-		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["implement", "review", "commit", "judge", "harvest"]);
+		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["implement", "review", "commit", "judge"]);
 		expect(resumed.model.find("implement")?.prompt).toContain("## plan\nProblem: README.md says wrold.");
 		expect(resumed.model.find("implement")?.prompt.startsWith(`${memory(1)}Implement this plan`)).toBe(true);
 		const worktree = worktreeOf(first.id);
@@ -1693,7 +1581,7 @@ describe("workflows resume of ship runs", () => {
 
 		const resumed = await workflows(["resume", stopped.id ?? ""], { cwd: root, script: { edits: [FIXED] } });
 		expect(resumed.code).toBe(0);
-		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["implement", "review", "commit", "judge", "harvest"]);
+		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["implement", "review", "commit", "judge"]);
 	});
 
 	it("prints the phase of a session that a later turn interrupted", async () => {
@@ -1780,7 +1668,7 @@ describe("workflows resume of ship runs", () => {
 
 		const resumed = await workflows(["resume", first.id ?? ""], { cwd: repo });
 		expect(resumed.code).toBe(0);
-		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["review", "commit", "judge", "harvest"]);
+		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["review", "commit", "judge"]);
 		expect(resumed.model.find("review")?.prompt).toContain("## reply\nI fixed the typo in README.md.");
 		expect(resumed.model.find("review")?.prompt.startsWith(`${memory(2)}Perform a deep code quality audit`)).toBe(true);
 		expect(git(worktreeOf(first.id), "log", "--format=%s")).toBe(`${COMMIT.subject}\ninitial`);

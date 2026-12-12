@@ -141,46 +141,8 @@ async function memory(ref = {}) {
 		return { ask, noted };
 	};
 
-	// The outcome has no `report` or `memory` key at any depth, also in the results of campaign items.
-	const withoutReport = (key, value) => (key === "report" || key === "memory" ? undefined : value);
-
-	// One `summarizer` turn on the notes, with no turn when there are none. The notes do not change.
-	const harvest = async (work, outcome) => {
-		const notes = (await read()).trim();
-
-		if (notes === "") return [];
-
-		const prompt = await prompts.harvest({
-			item: work,
-			outcome: JSON.stringify(outcome, withoutReport),
-			run: runId,
-			notes,
-		});
-
-		const { lessons } = await agent(prompt, { as: "summarizer", schema: LESSONS });
-
-		// The script writes the run part of the evidence: the model gives only the references.
-		return lessons.map(({ cue, lesson, evidence }) => ({
-			cue: oneLine(cue),
-			lesson: oneLine(lesson),
-			evidence: [
-				`run:${runId}`,
-				...oneLine(evidence)
-					.split(" ")
-					.filter((token) => token !== "" && !token.startsWith("run:")),
-			].join(" "),
-		}));
-	};
-
-	// A run that opened its own memory ends with the lessons of its notes, and a report line for each one.
-	const finish = async (work, result) => {
-		if (!opened) return result;
-
-		const lessons = await harvest(work, result);
-		const lines = lessons.map(({ cue, lesson, evidence }) => `  lesson ${cue}: ${lesson} (${evidence})`);
-
-		return { ...result, lessons, report: [...result.report, ...lines] };
-	};
+	// The end of a run: the result as it is.
+	const finish = async (work, result) => result;
 
 	return {
 		ref: { path, item },
@@ -204,20 +166,4 @@ const NOTED = {
 	type: "object",
 	required: ["text", "notes"],
 	properties: { text: { type: "string" }, notes: { type: "array", items: { type: "string" } } },
-};
-
-const LESSONS = {
-	type: "object",
-	required: ["lessons"],
-	properties: {
-		lessons: {
-			type: "array",
-			maxItems: 3,
-			items: {
-				type: "object",
-				required: ["cue", "lesson", "evidence"],
-				properties: { cue: { type: "string" }, lesson: { type: "string" }, evidence: { type: "string" } },
-			},
-		},
-	},
 };

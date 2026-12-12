@@ -371,7 +371,6 @@ export type Kind =
 	| "commit"
 	| "split"
 	| "rundown"
-	| "harvest"
 	| "script"
 	| "result";
 
@@ -399,7 +398,6 @@ const KINDS: readonly (readonly [string, Kind])[] = [
 	["Write the commit message", "commit"],
 	["Split this goal into parts.", "split"],
 	["Give a rundown of the failed part", "rundown"],
-	["Distil the lessons", "harvest"],
 	["Script", "script"],
 	// The outcome that the host delivers to the conversation of a background run of its `workflow` call.
 	["run ", "result"],
@@ -453,10 +451,6 @@ export type Script = {
 	readonly hang?: string;
 	/** How many answers of this model to `Script respond: <json>` prompts are text replies with no `respond` call. */
 	readonly skipRespond?: number;
-	/** The lessons of each harvest answer, `[]` by default. */
-	readonly lessons?: readonly Lesson[];
-	/** The plan, findings and implement answers give no notes, so the run memory stays empty. */
-	readonly silent?: boolean;
 	/** Ctrl+C: `abort` presses it, and `signal` aborts at the first press. */
 	readonly interrupt: { readonly signal: AbortSignal; abort(): void };
 };
@@ -477,25 +471,6 @@ export const REJECTING_JUDGE: Verdict = {
 	answers: ["PASS", "PASS", "PASS", "FAIL", "PASS", "PASS", "PASS"],
 	findings: ["4 FAIL README.md:3 adds a line the work item does not need"],
 };
-
-export type Lesson = { readonly cue: string; readonly lesson: string; readonly evidence: string };
-
-// A scripted lesson, with whitespace runs that the result makes one space.
-export const LESSON: Lesson = {
-	cue: "When a typo\n  fix",
-	lesson: "grep the  whole repository instead of one file.",
-	evidence: "run:x #1",
-};
-
-// The lesson of LESSON in the result of the run `runId`, whose evidence starts with the run part that the script writes.
-export const lessoned = (runId: string | undefined): Lesson => ({
-	cue: "When a typo fix",
-	lesson: "grep the whole repository instead of one file.",
-	evidence: `run:${runId} #1`,
-});
-
-export const lessonLine = (runId: string | undefined): string =>
-	`  lesson When a typo fix: grep the whole repository instead of one file. (run:${runId} #1)`;
 
 export type Commit = { readonly subject: string; readonly body: string };
 
@@ -688,8 +663,6 @@ export class FakeModel {
 				});
 			case "rundown":
 				return respond({ rundown: `Rundown ${nth}: the item failed.`, suggestions: ["Split the item."], items: [] });
-			case "harvest":
-				return respond({ lessons: [...(this.#script.lessons ?? [])] });
 			case "result":
 				return fauxAssistantMessage("Noted.");
 			case "script": {
@@ -758,14 +731,14 @@ export class FakeModel {
 	#plan(nth: number): AssistantMessage {
 		return respond({
 			text: "Problem: README.md says wrold.",
-			notes: this.#script.silent ? [] : [`Plan ${nth}: one word\n changes.`, " "],
+			notes: [`Plan ${nth}: one word\n changes.`, " "],
 		});
 	}
 
 	/** The answer of the nth findings turn, with a reason when the turn asks for one, as after ESCALATE. */
 	#findings(nth: number, reasoned: boolean): AssistantMessage {
 		const text = `Findings ${nth}: replace wrold with world in README.md.`;
-		const notes = this.#script.silent ? [] : [`Findings ${nth}: one word\n changes.`, " "];
+		const notes = [`Findings ${nth}: one word\n changes.`, " "];
 
 		if (!reasoned) return respond({ text, notes });
 
@@ -813,13 +786,13 @@ function respond(answer: ToolCall["arguments"][string]): AssistantMessage {
 	return fauxAssistantMessage(fauxToolCall("respond", { answer }), { stopReason: "toolUse" });
 }
 
-/** The `respond` answer of the nth implement turn: no notes when the script is silent. */
+/** The `respond` answer of the nth implement turn, with its notes. */
 function implemented(
 	nth: number,
 	reply: string,
-	{ note, silent, fixes = FIX_COMMIT }: Pick<Script, "note" | "silent" | "fixes">,
+	{ note, fixes = FIX_COMMIT }: Pick<Script, "note" | "fixes">,
 ): AssistantMessage {
-	const notes = silent ? [] : [`Implement ${nth}: README.md had wrold.`, ...(note === undefined ? [] : [note])];
+	const notes = [`Implement ${nth}: README.md had wrold.`, ...(note === undefined ? [] : [note])];
 	const fix = Array.isArray(fixes) ? (fixes[nth - 1] ?? FIX_COMMIT) : fixes;
 
 	return respond({ text: reply, notes, subject: fix.subject, body: fix.body });

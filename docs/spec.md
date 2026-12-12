@@ -146,18 +146,7 @@ the same role with no key. Its first prompt starts with a `## memory` section wi
 when there are any. The later prompts of the session have no section. The judge's prompt has no memory. The saved
 results of the store reads replay at resume, so a resume gives the same prompts.
 
-A ship run that opened its own run memory, and not a campaign part, which gets the memory of its campaign, ends with
-the harvest of `.finish(item, result)`, at each end: shipped, rejected, blocked, stopped or escalated. When the memory has notes, one `summarizer` session gets the
-`harvest` prompt with the work item, the outcome (the result without its `report` and `memory` keys, also in its items, as JSON), the run ID and
-the notes, and answers through `respond` with `lessons`: 0 to 3 objects of `cue`, when the lesson applies, `lesson`,
-what to do instead of what, and `evidence`, the note numbers, after a `#conv` ID when the notes give one. The script
-makes the evidence `run:<run ID> <references>`: the run part, then each token of the model that does not start with
-`run:`. The prompt gives no example run ID. The default answer is
-`[]`. With no notes, no turn runs and the lessons are `[]`. The harvest does not change the notes. Each lesson adds the
-report line `  lesson <cue>: <lesson> (<evidence>)`, with the whitespace runs of each field made one space, after the
-other report lines of the script and before `branch <name>`.
-
-On SHIP, a new `implementer` session gets the `commit` prompt with the inputs `item`, `base`, the start commit, and
+On SHIP, a new `implementer` session with the thinking level `low` gets the `commit` prompt with the inputs `item`, `base`, the start commit, and
 `head`, the commit of `HEAD`, and no `findings` input, which only a fix round gives (see [Fix](#fix)). It reads `git log base..head` and `git diff base head`, and answers through `respond`
 with `subject` and `body`: a commit message that follows the commit rules of the repository. The run squashes the work
 into one commit with the message `<subject>`, an empty line, then `<body>`:
@@ -186,7 +175,7 @@ branch and the worktree.
 
 With `judge: false`, the run does not start the child run `judge` after the squash. Its status is `shipped`, and the
 command prints `shipped <subject> in <n> rounds, <commit>`, with no judge score, then the same lines, and exits 0. The
-result has `status`, `rounds`, `head`, `subject`, `change`, `memory` and, when the run is not a campaign part, `lessons`,
+result has `status`, `rounds`, `head`, `subject`, `change` and `memory`,
 and no `score`, `answers`, `findings` or `divergence`.
 
 The result of the run, which `--json` prints, has `status` and `rounds`; `head`, `subject`, the subject of the
@@ -198,8 +187,7 @@ the last implement round followed (the plan contract, then a `## findings` secti
 round when there was one), when blocked, stopped or escalated; `findings`, a list with the findings text of the last
 review, or an empty list when that text is empty, when stopped or escalated; `reason`, the reviewer's reason, when
 escalated; `memory`, the
-notes of the run memory in order as `#<k> <note>` lines, or `[]` when there are none, for every status; and `lessons`,
-the lessons of the harvest, for every status of a ship run that is not a campaign part.
+notes of the run memory in order as `#<k> <note>` lines, or `[]` when there are none, for every status.
 
 Blocked, stopped and escalated runs keep their branch, worktree and round commits. Delete them when you no longer need them.
 
@@ -221,8 +209,7 @@ run, with the planner's plan contract as the plan, the work item as `item`, the 
 `blocked <subject>` and the implementer's reply, and exits 1. Otherwise the implement step logs the size of the
 change, and the command prints `implemented <subject>, <commit>` and exits 0.
 
-Without a caller, the run opens its own store, as `ship` does, and ends with the harvest of `ship` at each end:
-implemented or blocked. Its result then has `lessons`, and the report has a line for each lesson.
+Without a caller, the run opens its own store, as `ship` does.
 
 The result has `status` (`implemented` or `blocked`), `memory`, the notes of the store as `#<k> <note>` lines, and
 `reply`, from the implement result. When implemented, it has `head` and `plan`, the planner's plan contract; when
@@ -400,8 +387,7 @@ review (no `change` on a detached HEAD), `rounds`,
 `handoff`, what the last implement round followed (the plan, then a `## findings` section with the findings of the last
 FIX round when there was one), when blocked, stopped or escalated, `findings`, the findings text of the last review,
 when stopped after the last round or escalated, `reason` when escalated, `memory`, and `reply` when blocked. Without a
-caller, the run ends with the harvest of `ship` at each end: approved, stopped, escalated or blocked. Its result then has `lessons`, and the report
-has a line for each lesson. A run that runs again in a worktree gives the lessons of that child run.
+caller, the run opens its own store, as `ship` does.
 
 ## Judge
 
@@ -477,10 +463,6 @@ The text of the todo is the subject of the part, as the part step shows it:
 The step `all <n> part(s)` adds no todo. Each ship child run keeps its own list, and makes no todo call, so its list
 is empty. `workflows show <run-id> --json` gives the list of the run as `todos`.
 
-The campaign ends with the harvest of `ship`, with the goal as the work item, at each end: done or stopped. It makes no
-harvest while it waits for an answer. Its result then has `lessons`, and its parts make no harvest and have no
-`lessons`.
-
 The command prints `run <run-id>`, the step `split`, then the step `part <n>/<total>: <subject>` on stderr before the
 steps of each part, and the step `all <n> part(s)`, with the step `judge` of the campaign judge under it, when every
 part shipped. After a rejected campaign judge, the steps of the thermoloop and of the second judge follow under it.
@@ -515,7 +497,7 @@ terminal and in Pi they move under the part step when it comes.
   from the start commit to the last part, against the goal. It is the only judge of the campaign. The command prints
   `<status> <subject> in <n> part(s), judge <score>, <commit>` with the commit of the last part, then one line
   `  <commit> <commit subject>` for each shipped part, in order, then one line
-  `  finding <finding>` for each finding of the campaign judge, then the lesson lines, then the line `branch <name>` of
+  `  finding <finding>` for each finding of the campaign judge, then the line `branch <name>` of
   [Branch name](#branch-name), with the `subject` of the last split. The campaign judge gives the status: `done` and
   exit 0 when it judges the change, and `rejected` and exit 1 when it rejects it. The commits and the branch stay in each
   case. A campaign judge that fails fails the run, and a resume judges the campaign again.
@@ -550,7 +532,7 @@ failed and was reset: its notes describe code that is gone` to the run memory. T
   the question and exits 3 with the status `waiting`. Continue with `workflows resume <run-id> --answer <text>`.
 - When the answer is `stop`, in any case, the command prints `stopped <subject> at part <n>: <worktree>`,
   with the path of the campaign's worktree,
-  then the rundown, then the lesson lines, and exits 1. The branch keeps its name `campaign/<run-id>`, or `--branch`.
+  then the rundown, and exits 1. The branch keeps its name `campaign/<run-id>`, or `--branch`.
 - Any other answer goes back to the step `split`: a new planner session with the `split` prompt and the inputs
   `goal`, `shipped`, `rundown` (the whole question summary) and `answer`. Its parts replace the remaining parts on the
   same branch, and the next part has the next part number. A later failure asks again. The campaign ends as a campaign
@@ -558,9 +540,9 @@ failed and was reset: its notes describe code that is gone` to the run memory. T
 
 `<subject>` is the first non-empty line of the goal without leading `#`. `<n>` in the `done` line counts the shipped
 parts. The number of the part step counts every part that ran. The result is
-`{ "status": "done", "subject", "head", "score", "findings", "change", "items": [{ "item", "result" }], "lessons" }`,
+`{ "status": "done", "subject", "head", "score", "findings", "change", "items": [{ "item", "result" }] }`,
 where `score` and `findings` are those of the last campaign judge, as in a ship result, with the status `rejected` when the
-last campaign judge rejected the change, or `{ "status": "stopped", "items", "rundown", "lessons", "change" }`. The
+last campaign judge rejected the change, or `{ "status": "stopped", "items", "rundown", "change" }`. The
 `result` of each shipped part, and of the failed part in a stopped result, is its `ship` result with no judge fields, and
 its child run ID as `runId`. `head` is the commit of the last part, or the branch head
 after the thermoloop when one ran, and `change` has the main
@@ -651,10 +633,9 @@ safe to repeat, so `workflows resume <run-id>` of a land run that stopped at any
 ## Sessions
 
 The research, plan, implement, review and judge sessions use the roles `researcher`, `planner`, `implementer`,
-`reviewer` and `judge`. The `summarizer` sessions, which distil the lessons of the run memory, use the role
-`summarizer`. A role takes its model and thinking level from `--agents` and the agents tables, else from the host
-agent: the Pi default model and thinking level. The package table gives `summarizer` the thinking level `low` and
-nothing else. See [Roles](#roles). Every session gets the same tools, and the same instructions: the session is not the
+`reviewer` and `judge`. A role takes its model and thinking level from `--agents` and the agents tables, else from the host
+agent: the Pi default model and thinking level. The package table gives the role `summarizer` the thinking level `low` and
+nothing else, and no package script uses that role. The commit message session sets the thinking level `low` in its call. See [Roles](#roles). Every session gets the same tools, and the same instructions: the session is not the
 user's main agent. Like every workflow script, `ship` and `campaign` read the scripts, prompts and agents table of the
 package and of the project folder `.workflows/` of the current directory, also when `--repo` selects another
 repository. See [Workflow scripts](#workflow-scripts). `{ "planner": { "model": "openai/gpt-5" } }` in
@@ -1136,11 +1117,11 @@ the run started with. A script's own declaration of the same name takes their pl
 | `subjectOf(text)` | The first non-empty line of `text`, without leading `#` |
 | `oneLine(text)` | `text` with each whitespace run made one space, trimmed |
 | `diverged(divergence)` | Whether a judge's divergence names one: not missing, not empty and not `none` |
-| `await memory(ref)` | The run memory of `ref`, `{ path, item }`: the file `<path>/notes.txt` of `#<k> <note>` lines, and `<path>/notes.keys`, the key `<run-id>/<note>.<n>` of each note, its stored line and the count of that line among the adds of this execution, from 1, whose line is `<k>`; an add whose key is there adds no note. Without `ref.path`, opens the store `<runDir>/memory` with `mkdir -p` and `touch`. `.ref` goes to a child run. `.note(author, round, notes)` adds each note, as the line `[part <item> ]<author>[ r<round>]: <note>`, with its whitespace collapsed, empty ones left out, and words cut from its end above 280 UTF-8 bytes, then whole characters when no space is left; a lone surrogate counts 3 bytes. `.text` is a promise of the notes, one `#<k> <note>` line each. `.finish(item, result)` gives `result` as it is when `ref.path` was given, else `result` with `lessons` and the report line `  lesson <cue>: <lesson> (<evidence>)` for each lesson after the other lines: `[]` with no turn when there are no notes, else the lessons of one `summarizer` turn on the `harvest` prompt with `item` and `result` without its `report` and `memory` keys at any depth, each `{ cue, lesson, evidence }` with its whitespace runs made one space, and `evidence` made `run:<run ID> <references>`, with the run part from the script and each token of the model that does not start with `run:`. `.session(name)` is a session of the role `name` with the key `memory <name>`, whose first `.ask(prompt, { schema })` starts with a `## memory` section of the `#<k> <note>` lines of the notes, and whose `.noted(round, prompt, rule)` adds `When you are done, answer with respond: text is <rule> Each note is one line of at most 280 bytes.`, asks for `{ text, notes }`, adds the notes under the role name, and returns the text. `.noted(round, prompt, rule, fields)`, with `fields` an object of field name to rule, also adds `` `<field>` is <rule>`` for each field after `text is <rule>`, asks for each field as a required string, and returns `{ text, ...fields }` |
+| `await memory(ref)` | The run memory of `ref`, `{ path, item }`: the file `<path>/notes.txt` of `#<k> <note>` lines, and `<path>/notes.keys`, the key `<run-id>/<note>.<n>` of each note, its stored line and the count of that line among the adds of this execution, from 1, whose line is `<k>`; an add whose key is there adds no note. Without `ref.path`, opens the store `<runDir>/memory` with `mkdir -p` and `touch`. `.ref` goes to a child run. `.note(author, round, notes)` adds each note, as the line `[part <item> ]<author>[ r<round>]: <note>`, with its whitespace collapsed, empty ones left out, and words cut from its end above 280 UTF-8 bytes, then whole characters when no space is left; a lone surrogate counts 3 bytes. `.text` is a promise of the notes, one `#<k> <note>` line each. `.finish(item, result)` gives `result` as it is and runs no turn. `.session(name)` is a session of the role `name` with the key `memory <name>`, whose first `.ask(prompt, { schema })` starts with a `## memory` section of the `#<k> <note>` lines of the notes, and whose `.noted(round, prompt, rule)` adds `When you are done, answer with respond: text is <rule> Each note is one line of at most 280 bytes.`, asks for `{ text, notes }`, adds the notes under the role name, and returns the text. `.noted(round, prompt, rule, fields)`, with `fields` an object of field name to rule, also adds `` `<field>` is <rule>`` for each field after `text is <rule>`, asks for each field as a required string, and returns `{ text, ...fields }` |
 | `await noteLines(notes)` | The `#<k> <note>` lines of `notes.text`, without empty lines |
 | `await commitAll(message)` | Stages every change, and commits it as `message` when something is staged, with the check and the commit in one command, so that a repeat makes no second commit. The shell runs the commit with `exec`, so a stop of the run also stops the commit |
 | `await squash(start, message, subject)` | Squashes the commits since `start` into one commit with `message`, logs `commit <short> <subject>` and returns the short head. When nothing changed since `start`, it makes no commit, logs `nothing to commit since <short>` and returns the short head. Safe to repeat: it is one command, so a repeat resets a squash commit that was made but not saved. The shell runs the commit in the background and kills it on `TERM`, so a stop of the run also stops the commit |
-| `await commitChange(item, start, findings)` | Asks a new `implementer` session for the commit message of the change from `start` to `HEAD`, with the `commit` prompt and the inputs `item`, `base`, `head` and `findings`, the lines of `findings` (default `[]`) joined with newlines, squashes the change into one commit with it, and returns `{ head, subject, warnings }`, `head` the short head, `subject` the commit subject, and `warnings` the lines that it logged for a script's report. When the turn fails or gives an empty subject, the message is the subject of `item`. The turn has `settle: true`: a failed turn logs `commit message failed on <subject of item>: <error>, so the message is the subject of the item`, and `warnings` is that line; else `warnings` is `[]` |
+| `await commitChange(item, start, findings)` | Asks a new `implementer` session with the thinking level `low` for the commit message of the change from `start` to `HEAD`, with the `commit` prompt and the inputs `item`, `base`, `head` and `findings`, the lines of `findings` (default `[]`) joined with newlines, squashes the change into one commit with it, and returns `{ head, subject, warnings }`, `head` the short head, `subject` the commit subject, and `warnings` the lines that it logged for a script's report. When the turn fails or gives an empty subject, the message is the subject of `item`. The turn has `settle: true`: a failed turn logs `commit message failed on <subject of item>: <error>, so the message is the subject of the item`, and `warnings` is that line; else `warnings` is `[]` |
 | `await judgeCommit(item, start, committed)` | Runs the child run `judge` with `item` and `start`, and returns `head` and `subject` of `committed`, the result of `commitChange`, with the judge fields `status`, `score`, `answers`, `findings` and `divergence`. A failed judge fails the caller |
 | `await writePatch(path, from)` | Writes `git diff --binary` from `from` to `HEAD` to the file `path`, and returns `path` |
 | `await prOf(ref, fields, { settle })` | The pull request of `ref` with the JSON `fields`, from `gh pr view`. It fails when `gh` fails, or with `settle` returns `{ error }`, as `sh` does |
@@ -1913,8 +1894,8 @@ first line with an agent. A read that fails keeps the lines it has.
 - A step line has the first session that opened a conversation under the step: a `session` call whose phase line is the
   step, in the run of the step, or a session of a child run that a `run` call under the step started, at any depth. When
   a run has more than one step with the same text, such as the `split` of a campaign after a failed part, a session
-  belongs to the last of them that started at or before it. The first session to start counts, so the summarizer of the
-  run memory, which starts after the sessions whose notes it reads, never counts. A log line, and a line of a child run
+  belongs to the last of them that started at or before it. The first session to start counts, so a later
+  session of the step never counts. A log line, and a line of a child run
   under a step, has the agent of the step.
 - For a run without steps, a `session` line has its conversation, and an `ask` line the conversation of its session.
 - The first line, a line outside every step, a step with no session, and the footer have no agent.
@@ -2562,14 +2543,13 @@ task of the caller's run. A child run without a worktree can have an empty run d
 ## Prompts
 
 `workflows/prompts/` holds the Pi prompt templates `research`, `plan`, `implement`, `review`, `judge` and
-`commit`, `split` and `rundown` for `campaign`, and `harvest`, the
-summarizer turn that distils the lessons of the run memory. Edit the wording there. Keep the
+`commit`, `split` and `rundown` for `campaign`. Edit the wording there. Keep the
 frontmatter and the last line `$@`: the run removes them, then adds its inputs as `## <name>` sections.
 `workflows/scripts/thermoloop.js` adds the rules of the [review loop](#thermoloop), so a template edit cannot
 remove them. `memory(...).session(...).noted` of the [script lib](#the-script-lib) adds the `respond` answer rule
 of the plan, findings and implement turns. In the same way,
 `workflows/scripts/campaign.js` adds the `respond` answer rule of `split`. The judge rubric is fixed: its seven
-answers, in question order, make the score, and any FAIL rejects the change. `commit`, `harvest`, `judge` and `rundown` hold their own `respond` answer rules. A run uses the
+answers, in question order, make the score, and any FAIL rejects the change. `commit`, `judge` and `rundown` hold their own `respond` answer rules. A run uses the
 templates as they were when it started.
 
 Workflow scripts get every template of `prompts/` as `prompts.<name>`, from the package and the project.

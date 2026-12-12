@@ -9,9 +9,6 @@ import {
 	conversationOf,
 	gateGit,
 	git,
-	LESSON,
-	lessoned,
-	lessonLine,
 	PASSING_JUDGE,
 	progressOf,
 	repository,
@@ -118,7 +115,7 @@ describe("workflows campaign", () => {
 		const resumed = await workflows(["resume", run.id ?? "", "--json"], { cwd: root });
 
 		expect(resumed.code).toBe(0);
-		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["judge", "harvest"]);
+		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["judge"]);
 		const { value: result, result: runResult } = JSON.parse(resumed.stdout[1] ?? "");
 		expect(result.status).toBe("done");
 		expect(runResult).toEqual({ status: "done", code: 0, score: 1 });
@@ -187,8 +184,8 @@ describe("workflows campaign", () => {
 			"all 2 parts",
 			"-",
 		]);
-		expect(run.model.calls.map((call) => call.kind)).toEqual(["split", ...SHIP, ...SHIP, "judge", "harvest"]);
-		expect(run.model.calls.at(-2)?.prompt).toMatch(new RegExp(`## item\\n${GOAL.trim()}\\n\\n## base\\n${start}\\n`));
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["split", ...SHIP, ...SHIP, "judge"]);
+		expect(run.model.calls.at(-1)?.prompt).toMatch(new RegExp(`## item\\n${GOAL.trim()}\\n\\n## base\\n${start}\\n`));
 		const [split] = run.model.calls;
 		expect(split?.prompt).toMatch(/^Split this goal into parts\.\n[\s\S]*\n\n## goal\n# Fix the README\n/);
 		expect(split?.prompt).not.toContain("## answer");
@@ -304,7 +301,6 @@ describe("workflows campaign", () => {
 		expect(report[1]).toBe("  first judge 0.86, thermoloop approved after 2 rounds");
 		expect(result.head).toBe(head);
 		expect(await readFile(join(worktree, "README.md"), "utf8")).toBe(FIX);
-		expect(run.model.count("harvest")).toBe(1);
 
 		const json = JSON.parse((await workflows(["show", run.id ?? "", "--json"], { cwd: root })).stdout[0] ?? "");
 		const ran = json.calls.filter((call: { kind: string }) => call.kind === "run");
@@ -394,7 +390,7 @@ describe("workflows campaign", () => {
 		});
 
 		expect(resumed.code).toBe(0);
-		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["split", ...SHIP, "judge", "harvest"]);
+		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["split", ...SHIP, "judge"]);
 		expect(resumed.model.find("split")?.prompt).toContain("## answer\nFix the typo in one line");
 		expect(JSON.parse(resumed.stdout[1] ?? "").report).toEqual([
 			expect.stringMatching(/^done Fix the README in 1 part, judge 1\.00, [0-9a-f]+$/),
@@ -502,7 +498,7 @@ describe("workflows campaign", () => {
 			`stopped Fix the README at part 1: ${worktree}`,
 			"Rundown 1: the item failed.",
 		]);
-		expect(stopped.model.calls.map((call) => call.kind)).toEqual(["harvest"]);
+		expect(stopped.model.calls).toEqual([]);
 		expect(git(worktree, "branch", "--show-current")).toBe(`campaign/${run.id}`);
 		const json = await workflows(["resume", run.id ?? "", "--json"], { cwd: root });
 		const result = JSON.parse(json.stdout[1] ?? "").value;
@@ -536,60 +532,26 @@ describe("workflows campaign", () => {
 		expect(git(worktree, "reflog", "--format=%gs")).toBe(reflog);
 		expect(git(worktree, "rev-parse", "HEAD")).toBe(start);
 	});
-	it("distils the lessons of the campaign once, at its end, and none in its items", async () => {
-		const run = await workflows(["campaign", "--json", GOAL], {
-			cwd: repo,
-			script: { items: [[FIRST, SECOND]], edits: [FIXED, THANKED], commit: [COMMIT, THANKS], lessons: [LESSON] },
-		});
-
-		expect(run.code).toBe(0);
-		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
-		expect(run.model.count("harvest")).toBe(1);
-		expect(run.model.calls.at(-1)?.kind).toBe("harvest");
-		expect(result.lessons).toEqual([lessoned(run.id)]);
-		expect(report).toEqual([
-			expect.stringMatching(/^done Fix the README in 2 parts, judge 1\.00, [0-9a-f]+$/),
-			itemLine(COMMIT.subject),
-			itemLine(THANKS.subject),
-			lessonLine(run.id),
-			"branch docs/readme",
-		]);
-
-		for (const item of result.items) expect(item.result).not.toHaveProperty("lessons");
-		const prompt = run.model.find("harvest")?.prompt ?? "";
-		expect(prompt).toContain(`\n\n## item\n${GOAL.trim()}\n\n## outcome\n`);
-		const outcome = /\n## outcome\n(.*)\n\n## run\n/.exec(prompt)?.[1] ?? "";
-		expect(JSON.parse(outcome)).toMatchObject({ status: "done", items: [{ item: FIRST }, { item: SECOND }] });
-		expect(outcome).not.toContain('"report"');
-		expect(outcome).not.toContain('"memory"');
-	});
-
-	it("distils the lessons of a campaign stopped at the rundown question", async () => {
+	it("ends a campaign stopped at the rundown question with its rundown", async () => {
 		const run = await workflows(["campaign", "--rounds", "1", GOAL], {
 			cwd: repo,
 			script: { items: [[FIRST, SECOND]], edits: [FIXED], verdicts: ["FIX"] },
 		});
 
 		expect(run.code).toBe(3);
-		expect(run.model.count("harvest")).toBe(0);
 
-		const stopped = await workflows(["resume", run.id ?? "", "--answer", "stop"], {
-			cwd: root,
-			script: { lessons: [LESSON] },
-		});
+		const stopped = await workflows(["resume", run.id ?? "", "--answer", "stop"], { cwd: root });
 
 		expect(stopped.code).toBe(1);
 		expect(stopped.stdout.slice(1)).toEqual([
 			`stopped Fix the README at part 1: ${worktreeOf(run.id)}`,
 			"Rundown 1: the item failed.",
-			lessonLine(run.id),
 		]);
 		const json = await workflows(["resume", run.id ?? "", "--json"], { cwd: root });
 		const { value: result } = JSON.parse(json.stdout[1] ?? "");
 		expect(result).toMatchObject({
 			status: "stopped",
 			rundown: "Rundown 1: the item failed.",
-			lessons: [lessoned(run.id)],
 			change: { repository: await realpath(repo), branch: `campaign/${run.id}` },
 		});
 		expect(result.items[0].result.status).toBe("stopped");
@@ -630,7 +592,7 @@ describe("workflows campaign", () => {
 		});
 
 		expect(resumed.code).toBe(0);
-		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["split", ...SHIP, "judge", "harvest"]);
+		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["split", ...SHIP, "judge"]);
 		const split = resumed.model.find("split")?.prompt;
 		expect(split).toContain("## rundown\nRundown 1");
 		expect(split).toContain("## answer\nThank the reader in one line");
@@ -743,7 +705,7 @@ describe("workflows campaign", () => {
 			...itemSteps("+1 -0 in 1 file", THANKS.subject),
 			...JUDGE_STEPS,
 		]);
-		expect(resumed.model.calls.map((call) => call.kind)).toEqual([...SHIP, "judge", "harvest"]);
+		expect(resumed.model.calls.map((call) => call.kind)).toEqual([...SHIP, "judge"]);
 		const worktree = worktreeOf(first.id);
 		const reflog = git(worktree, "reflog", "--format=%gs").split("\n");
 		expect(reflog.filter((line) => line === `commit: ${COMMIT.subject}`)).toHaveLength(1);

@@ -284,9 +284,6 @@ async function pendingOldRun(): Promise<string> {
 
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 
-// The evidence of the scripted lesson: the script writes the ID of the run that made it.
-const EVIDENCE = /^run:\d{8}T\d{6}-[0-9a-f]{8} #1$/;
-
 /**
  * The path of the entry of a copy of this workflows whose harness has pi-durable 0.0.1. The copy of `src/` is not a
  * symlink, so its imports resolve from the copy, and the other packages come from the repo's `node_modules`.
@@ -2165,75 +2162,7 @@ return "done"`;
 			expect(isError).toBe(false);
 			expect(text).toContain(`"status":"shipped"`);
 			expect(text).toContain(`"divergence":${JSON.stringify(divergence)}`);
-			expect(text).toContain(`"lessons":[]`);
-		} finally {
-			await host.close();
-		}
-	});
-
-	it("gives the lessons of a ship and their report lines in the text of the workflow tool", async () => {
-		await repository(join(root, "project"));
-		addHost("demo", join(root, "project"));
-		const lesson = { cue: "When a typo fix", lesson: "grep the repository, not one file.", evidence: "run:x #1" };
-		const model = hostModel({ edits: ["# Demo\n\nHello world\n"], lessons: [lesson] });
-		const host = await startHost("demo", model.models);
-
-		try {
-			const call = { name: "ship", args: { item: "Fix the README typo" } };
-			await tellAgent(`Script workflow: ${JSON.stringify(call)}`, "demo");
-			const { text, isError } = await nextResult(0, "demo");
-			expect(isError).toBe(false);
-			const lessons = JSON.parse(/"lessons":(\[[^\]]*\])/.exec(text)?.[1] ?? "null");
-			expect(lessons).toEqual([{ ...lesson, evidence: expect.stringMatching(EVIDENCE) }]);
-			expect(text.split("\n")).toContain(
-				`  lesson When a typo fix: grep the repository, not one file. (${lessons[0].evidence})`,
-			);
-		} finally {
-			await host.close();
-		}
-	});
-
-	it("gives the lessons of a root rpi and their report lines in the text of the workflow tool", async () => {
-		await repository(join(root, "project"));
-		addHost("demo", join(root, "project"));
-		const lesson = { cue: "When a typo fix", lesson: "grep the repository, not one file.", evidence: "run:x #1" };
-		const model = hostModel({ edits: ["# Demo\n\nHello world\n"], lessons: [lesson] });
-		const host = await startHost("demo", model.models);
-
-		try {
-			const call = { name: "rpi", args: { item: "Fix the README typo" } };
-			await tellAgent(`Script workflow: ${JSON.stringify(call)}`, "demo");
-			const { text, isError } = await nextResult(0, "demo");
-			expect(isError).toBe(false);
-			const lessons = JSON.parse(/"lessons":(\[[^\]]*\])/.exec(text)?.[1] ?? "null");
-			expect(lessons).toEqual([{ ...lesson, evidence: expect.stringMatching(EVIDENCE) }]);
-			expect(text.split("\n")).toContain(
-				`  lesson When a typo fix: grep the repository, not one file. (${lessons[0].evidence})`,
-			);
-		} finally {
-			await host.close();
-		}
-	});
-
-	it("gives the lessons of a campaign and their report lines in the text of the workflow tool", async () => {
-		await repository(join(root, "project"));
-		addHost("demo", join(root, "project"));
-		const lesson = { cue: "When a typo fix", lesson: "grep the repository, not one file.", evidence: "run:x #1" };
-		const item = "# Fix the README typo\n\nThe README says wrold.";
-		const model = hostModel({ items: [[item]], edits: ["# Demo\n\nHello world\n"], lessons: [lesson] });
-		const host = await startHost("demo", model.models);
-
-		try {
-			const call = { name: "campaign", args: { goal: "# Fix the README\n\nFix the typo." } };
-			await tellAgent(`Script workflow: ${JSON.stringify(call)}`, "demo");
-			const { text, isError } = await nextResult(0, "demo");
-			expect(isError).toBe(false);
-			expect(text).toContain(`"status":"done"`);
-			const lessons = JSON.parse(/"lessons":(\[[^\]]*\])/.exec(text)?.[1] ?? "null");
-			expect(lessons).toEqual([{ ...lesson, evidence: expect.stringMatching(EVIDENCE) }]);
-			expect(text.split("\n")).toContain(
-				`  lesson When a typo fix: grep the repository, not one file. (${lessons[0].evidence})`,
-			);
+			expect(text).not.toContain(`"lessons"`);
 		} finally {
 			await host.close();
 		}

@@ -16,11 +16,11 @@ const pipeline = (items, ...stages) =>
 	);
 
 /**
- * Writes the commit message of the change from `start` to `HEAD` in one turn of an `implementer` session, with the
- * judge's `findings` lines when there are some, and squashes the change into one commit with it. Returns `{ head,
- * subject, warnings }`, with `head` the short head from `squash`, `subject` the commit subject, and `warnings` the lines
- * that it logged for a script's report: none, or the line of a failed turn. When the turn fails or gives an empty
- * subject, the message is the subject of `item`.
+ * Writes the commit message of the change from `start` to `HEAD` in one turn of an `implementer` session with `low`
+ * thinking, with the judge's `findings` lines when there are some, and squashes the change into one commit with it.
+ * Returns `{ head, subject, warnings }`, with `head` the short head from `squash`, `subject` the commit subject, and
+ * `warnings` the lines that it logged for a script's report: none, or the line of a failed turn. When the turn fails or
+ * gives an empty subject, the message is the subject of `item`.
  */
 async function commitChange(item, start, findings = []) {
 	const head = await sh(["git", "rev-parse", "HEAD"]);
@@ -31,7 +31,7 @@ async function commitChange(item, start, findings = []) {
 		properties: { subject: { type: "string" }, body: { type: "string" } },
 	};
 
-	const answer = await session("implementer").ask(
+	const answer = await session({ as: "implementer", thinking: "low" }).ask(
 		prompts.commit({ item, base: start, head, findings: findings.join("\n") }),
 		{ schema, settle: true },
 	);

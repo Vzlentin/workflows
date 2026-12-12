@@ -139,8 +139,8 @@ and `value.handoff` holds those of the round before. To read a whole review and 
    `conversation <id>: workflows attach <runId> --conversation <id>`.
 3. That attach command opens the reviewer session, which holds the findings.
 
-Use `--conversation <id>`. A plain `workflows attach <runId>` can open a later session, such as the summarizer of
-the harvest. `log` only reads.
+Use `--conversation <id>`. A plain `workflows attach <runId>` can open a later session, such as the commit message
+session. `log` only reads.
 
 ### A waiting run
 
