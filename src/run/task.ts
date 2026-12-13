@@ -145,13 +145,15 @@ async function runPhase(
 	const { input } = task;
 	const { worktree, runId, root } = input;
 	const cwd = worktree?.path ?? input.cwd;
-	const owner = task.owner === undefined ? undefined : await runtime.getTask(task.owner, context);
-	const parent = owner !== undefined && current(owner) ? owner.input.runId : null;
+	// The run ID of the owner task, the caller of a child run, which the commit reads.
+	let parent: string | null = null;
 
 	try {
 		// A command that reaches the running task of a root run shows its progress from here, and a child run goes under
 		// the current step of its caller from here, also when it has no line of its own.
 		await runtime.commit(async (tx) => {
+			const owner = task.owner === undefined ? undefined : await tx.task(task.owner);
+			parent = owner !== undefined && current(owner) ? owner.input.runId : null;
 			await addProgress(tx, root, [
 				parent === null ? { kind: "start", run: runId } : { kind: "start", run: runId, parent },
 			]);

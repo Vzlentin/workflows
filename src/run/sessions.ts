@@ -5,6 +5,7 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import {
+	type Agent,
 	AgentDoc,
 	configure,
 	type ConversationId,
@@ -188,24 +189,29 @@ export async function askTurn(
  * does not have.
  */
 async function moveToRole(calls: Calls, child: Child): Promise<void> {
-	const { runtime, context, host, script } = calls;
+	const { runtime, context } = calls;
 	const key = sessionCallKey(child);
 	const record = await runtime.snapshot(CallDoc, key, context);
 
 	if (record === undefined) throw new Error(`the session call ${key} of session ${child.id} is missing`);
-	const { args } = callOfKind(record, "session", key);
 	const agent = await child.conversation.agent(context);
-	const { model, thinkingLevel } = resolveModel(host.place.models, agent, roleFields(script.bundle.agents, args));
+	const { model, thinkingLevel } = roleModel(calls, agent, callOfKind(record, "session", key).args);
 	const same = model.provider === agent.model?.provider && model.modelId === agent.model.modelId;
 
 	if (same && thinkingLevel === agent.thinkingLevel) return;
 	await runtime.commit(async (tx) => {
-		await configure(tx, child.id, { model, thinkingLevel });
 		const call = callOfKind(await tx.doc(CallDoc, key, null), "session", key);
-		call.model = recordedModel(model, thinkingLevel);
+		const role = roleModel(calls, agent, call.args);
+		await configure(tx, child.id, role);
+		call.model = recordedModel(role.model, role.thinkingLevel);
 
 		return undefined;
 	}, context);
+}
+
+/** The model and thinking level of a session whose agent is `agent`, for the args `args` of its `session` call. */
+function roleModel(calls: Calls, agent: Agent, args: SessionArgs): ReturnType<typeof resolveModel> {
+	return resolveModel(calls.host.place.models, agent, roleFields(calls.script.bundle.agents, args));
 }
 
 /** Throws the error of the turn `key` whose answer does not count. */

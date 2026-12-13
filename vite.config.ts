@@ -23,7 +23,7 @@ export default defineConfig({
 		// The workflow scripts and `script.d.ts` keep their own style, without semicolons, and release-please writes its
 		// manifest. Markdown keeps its own layout, which Oxfmt would rewrite in `docs/spec.md`, the prompts and `SKILL.md`.
 		ignorePatterns: [
-			"tools/oxlint/anti-slop/**",
+			"tools/oxlint/rules/anti-slop/**",
 			"workflows/scripts/**",
 			"workflows/script.d.ts",
 			".release-please-manifest.json",
@@ -44,13 +44,21 @@ export default defineConfig({
 			".pi/**",
 			".roo/**",
 			".windsurf/**",
-			"tools/oxlint/anti-slop/**",
+			"tools/oxlint/rules/anti-slop/**",
 		],
 		// The `plugins` key replaces the defaults, so it keeps them. The `import` plugin only finds cycles when it is on here.
 		plugins: ["unicorn", "typescript", "oxc", "import"],
-		jsPlugins: [{ name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" }],
+		jsPlugins: [
+			{ name: "anti-slop", specifier: "./tools/oxlint/rules/anti-slop/index.ts" },
+			{ name: "local", specifier: "./tools/oxlint/rules/index.ts" },
+		],
 		rules: {
 			"oxc/no-accumulating-spread": "error",
+			"local/no-breadcrumbs": "error",
+			"local/no-focused-or-skipped-tests": "error",
+			"local/no-ts-or-lint-suppression": "error",
+			"local/one-transaction-per-commit": "error",
+			"local/no-outer-read-in-commit": "error",
 			"anti-slop/no-array-filter-map": "error",
 			"anti-slop/no-reduce-accumulator-copy": "error",
 			"anti-slop/no-chained-type-assertions": "error",
@@ -103,6 +111,24 @@ export default defineConfig({
 				CHAIN.map((name) => `**/${name}/**`),
 				"A top-level leaf imports no group of src/ at runtime.",
 			),
+			// Other repositories copy `tools/oxlint/rules/` as it is, so its files import nothing from outside it, also for types.
+			{
+				files: ["tools/oxlint/rules/**"],
+				rules: {
+					"no-restricted-imports": [
+						"error",
+						{
+							patterns: [
+								{
+									group: ["**", "!vite-plus/lint/plugins", "!node:*", "!node:*/**", "!./*"],
+									message:
+										"A rule in tools/oxlint/rules/ imports only vite-plus/lint/plugins, Node built-ins and the files of its folder.",
+								},
+							],
+						},
+					],
+				},
+			},
 		],
 		options: { typeAware: true, typeCheck: true },
 	},
@@ -113,6 +139,8 @@ export default defineConfig({
 		setupFiles: ["test/setup.ts"],
 		// Vite transforms harness, so the hosts of the tests load the entry of this checkout in the module graph of the tests.
 		server: { deps: { inline: ["@vzlentin/harness"] } },
+		// Shuffles the test files and the tests of each file, and prints the seed. `--sequence.seed <n>` repeats an order.
+		sequence: { shuffle: true },
 	},
 	pack: {
 		entry: ["src/**/*.ts"],

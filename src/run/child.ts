@@ -124,18 +124,19 @@ async function restartChild(
 	ended: TaskId<JsonValue>,
 	from: JsonValue | undefined,
 ): Promise<Child> {
-	const record = await runtime.getTask(ended, context);
-
-	if (record === undefined) throw new Error(`the child task ${ended} is missing`);
-
-	if (!current(record)) {
-		const expected = `${TASK.name} version ${TASK.version}`;
-		throw new Error(`the child task ${ended} is ${record.kind} version ${record.version}, not ${expected}`);
-	}
-
-	const driven = withDriver(record.input, script.driver);
-	const input = from === undefined ? { ...driven, bundle: { ...driven.bundle, agents: script.bundle.agents } } : driven;
 	await runtime.commit(async (tx) => {
+		const record = await tx.task(ended);
+
+		if (record === undefined) throw new Error(`the child task ${ended} is missing`);
+
+		if (!current(record)) {
+			const expected = `${TASK.name} version ${TASK.version}`;
+			throw new Error(`the child task ${ended} is ${record.kind} version ${record.version}, not ${expected}`);
+		}
+
+		const driven = withDriver(record.input, script.driver);
+		const bundle = from === undefined ? { ...driven.bundle, agents: script.bundle.agents } : driven.bundle;
+		const input = { ...driven, bundle };
 		const task = await tx.createTask(script.definition, input, { ownership: { kind: "task", taskId: runtime.taskId } });
 		callOfKind(await tx.doc(CallDoc, key, null), "run", key).child = { task, runId: input.runId };
 
