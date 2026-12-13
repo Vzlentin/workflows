@@ -370,6 +370,27 @@ the rules of its round, which `thermoloop.js` gives:
   and a new finding takes the next number. When the reply rebuts a finding with `file:line` or test evidence and the
   reviewer still disagrees, the reviewer answers ESCALATE at once, and no fix round runs for it.
 
+Before the review of each round, the germline tripwire checks the change, with no model call. It lists every path
+that changes from the start commit to `HEAD` with `changedPaths`: added, modified and deleted paths, and both paths of
+a rename. A path is a selector path when it matches one of five patterns: `tools/oxlint/**`, `vite.config.ts`,
+`.github/**`, `workflows/prompts/**` and `AGENTS.md`. `vite.config.ts` and `AGENTS.md` match only at the root of the
+repository, and a `**` pattern matches every file under its folder. The work item allows a changed selector path when:
+
+- One of its words, cut at spaces, quotes and brackets, without trailing `.:!?` and a leading `./`, is the path, or a
+  folder at or under the folder of the pattern as `<dir>`, `<dir>/` or `<dir>/**` (all the files under it), or
+  `<dir>/*` (only the files directly in it). The match is case-sensitive, so `docs/vite.config.ts`,
+  `vite.config.ts.bak` or another file of the same folder do not allow the path.
+- It authorizes selector changes: `allow-selectors`, `allow-germline`, `allow`, `authorize` or `permit` followed by
+  `changing`, `editing`, `modifying`, `changes to` or `edits to` and `selectors` or `germline`, or followed by
+  `selector` or `germline` and `changes` or `edits`, with no `not`, `no`, `never` or `n't` just before it.
+
+When a changed selector path is not allowed, the round logs `ESCALATE` and the run ends at once: it writes no round
+patch, opens no review session, makes no model call and runs no fix round. The result is `escalated` with `rounds`, the
+round, `reason`, `the change edits selector paths that the work item does not allow: <paths>`, and `findings`, one
+line `<path> matches the selector <pattern>, and the work item does not allow it.` for each path. A fix round that
+edits a selector path so ends before the review of the next round. `ship` and `campaign` handle this result as any
+other `escalated` result. The rules of the tripwire are in `thermoloop.js`, not in a template.
+
 The review prompt asks for the `path:line` of each finding with the
 text of that line quoted exactly, and says that cosmetic notes alone are not findings. The review turn ends with SHIP,
 FIX or ESCALATE through `respond`: SHIP when the review has no finding, FIX when it has one or more, ESCALATE when a
@@ -1136,6 +1157,7 @@ the run started with. A script's own declaration of the same name takes their pl
 | `await commitChange(item, start, findings)` | Asks a new `implementer` session with the thinking level `low` for the commit message of the change from `start` to `HEAD`, with the `commit` prompt and the inputs `item`, `base`, `head` and `findings`, the lines of `findings` (default `[]`) joined with newlines, squashes the change into one commit with it, and returns `{ head, subject, warnings }`, `head` the short head, `subject` the commit subject, and `warnings` the lines that it logged for a script's report. When the turn fails or gives an empty subject, the message is the subject of `item`. The turn has `settle: true`: a failed turn logs `commit message failed on <subject of item>: <error>, so the message is the subject of the item`, and `warnings` is that line; else `warnings` is `[]` |
 | `await judgeCommit(item, start, committed)` | Runs the child run `judge` with `item` and `start`, and returns `head` and `subject` of `committed`, the result of `commitChange`, with the judge fields `status`, `score`, `answers`, `findings` and `divergence`. A failed judge fails the caller |
 | `await writePatch(path, from)` | Writes `git diff --binary` from `from` to `HEAD` to the file `path`, and returns `path` |
+| `await changedPaths(from)` | The paths that change from `from` to `HEAD`, from `git diff --no-renames --name-only -z`: added, modified and deleted paths, and both the old and the new path of a rename. It only reads, so a repeat is safe |
 | `await prOf(ref, fields, { settle })` | The pull request of `ref` with the JSON `fields`, from `gh pr view`. It fails when `gh` fails, or with `settle` returns `{ error }`, as `sh` does |
 | `prBranch(pr)` | The local branch of the pull request `pr`: `pr/<number>` when `isCrossRepository` is true, else `headRefName`. `thermoloop`, `judge` and `land` use this name |
 | `await isBranch(name, dir)` | True when `name` is a local branch of the repository of `dir`, default the current directory |

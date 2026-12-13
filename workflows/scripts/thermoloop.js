@@ -10,6 +10,7 @@
 // the round patches. Without `memory`, the run opens its own memory. `ship.js` runs it after
 // `rpi.js`, and `campaign.js` after the implement of the findings of a rejected campaign judge, with `start`, `item`,
 // `rounds`, `memory` and `reply`. The loop starts with a review and fixes only what its own reviews find.
+// Before each review, the germline tripwire escalates a change to a selector path that the work item does not allow.
 // `--repo <path>` runs it in the checkout of that local repository, as from its directory, and commits there.
 // Every Git step is safe to repeat: a resume runs a step again when its result was not saved.
 export const meta = {
@@ -84,6 +85,60 @@ const NOTES =
 	"the findings, each with its fix, and notes are what your review checked and found sound, and the lessons that " +
 	"later work needs, one in each note. Do not repeat the findings in the notes."
 
+// The germline tripwire: the paths that select the work (lint, checks, CI, prompts, agent rules). A change to one of
+// them that the work item does not allow ends the loop before any review. `root` is a folder that a pattern takes with
+// all its files, and `path` is one file at the root of the repository.
+const SELECTORS = [
+	{ pattern: "tools/oxlint/**", root: "tools/oxlint" },
+	{ pattern: "vite.config.ts", path: "vite.config.ts" },
+	{ pattern: ".github/**", root: ".github" },
+	{ pattern: "workflows/prompts/**", root: "workflows/prompts" },
+	{ pattern: "AGENTS.md", path: "AGENTS.md" },
+]
+
+// A work item that says this, with no `not`, `no`, `never` or `n't` before it, allows a change to any selector.
+const AUTHORIZED =
+	/(?<!(?:\bnot|\bno|\bnever|n't)\s+)(?:\ballow-(?:selectors|germline)\b|\b(?:allow|authori[sz]e|permit)\s+(?:changing|editing|modifying|changes\s+to|edits\s+to)\s+(?:the\s+)?(?:selectors|germline)\b|\b(?:allow|authori[sz]e|permit)\s+(?:the\s+)?(?:selector|germline)\s+(?:changes|edits)\b)/i
+
+// The path tokens of the work item: words cut at spaces, quotes and brackets, without trailing punctuation and `./`.
+const tokensOf = (text) =>
+	text
+		.split(/[\s`'"()[\]{}<>,;]+/)
+		.map((word) => word.replace(/[.:!?]+$/, "").replace(/^\.\//, ""))
+		.filter((word) => word !== "")
+
+// True when the token names `path`: the path itself, or a folder at or under the root of its selector as `<dir>`,
+// `<dir>/` or `<dir>/**`, or `<dir>/*` for the files directly in it.
+const names = (token, path, selector) => {
+	if (token === path) return true
+
+	if (selector.root === undefined) return false
+
+	const direct = token.endsWith("/*") && !token.endsWith("/**")
+	const dir = token.replace(/\/(?:\*\*?)?$/, "")
+
+	if (dir !== selector.root && !dir.startsWith(`${selector.root}/`)) return false
+
+	if (!path.startsWith(`${dir}/`)) return false
+
+	return !direct || !path.slice(dir.length + 1).includes("/")
+}
+
+// The changed selector paths that the work item does not allow, each with its pattern.
+const trippedOf = (paths, text) => {
+	if (AUTHORIZED.test(text)) return []
+
+	const tokens = tokensOf(text)
+
+	return paths.flatMap((path) => {
+		const selector = SELECTORS.find((one) => path === one.path || (one.root !== undefined && path.startsWith(`${one.root}/`)))
+
+		if (selector === undefined || tokens.some((token) => names(token, path, selector))) return []
+
+		return [{ path, pattern: selector.pattern }]
+	})
+}
+
 const notes = await memory(args.memory)
 
 // The plan of the change, the same in every round, the findings of the last FIX review, the ledger of the next review,
@@ -102,6 +157,22 @@ const end = async (status, rounds, fields, report) =>
 // Each round reviews the change, and on FIX the reviewer's findings are implemented, with the plan, as the next round.
 for (let round = 1; ; round++) {
 	phase(`round ${round}/${rounds}: review`)
+	const tripped = trippedOf(await changedPaths(start), item ?? "")
+
+	if (tripped.length > 0) {
+		log("ESCALATE")
+		const listed = tripped.map(({ path }) => path).join(", ")
+		const reason = `the change edits selector paths that the work item does not allow: ${listed}`
+
+		const found = tripped
+			.map(({ path, pattern }) => `${path} matches the selector ${pattern}, and the work item does not allow it.`)
+			.join("\n")
+
+		const report = [`escalated ${subject} after ${round} rounds`, reason, found]
+
+		return end("escalated", round, { handoff: handoff(), findings: found, reason }, report)
+	}
+
 	const change = await writePatch(`${patches}/round-${round}.patch`, start)
 	const reviewer = notes.session("reviewer")
 	const review = await prompts.review({ item, plan, change, findings, reply, scope: scope(round) })

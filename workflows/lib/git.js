@@ -42,6 +42,16 @@ async function writePatch(path, from) {
 }
 
 /**
+ * The paths that change from `from` to `HEAD`: added, modified and deleted paths, and both the old and the new path of a
+ * rename. Read-only, so safe to repeat.
+ */
+async function changedPaths(from) {
+	const listed = await sh(["git", "diff", "--no-renames", "--name-only", "-z", from, "HEAD"]);
+
+	return listed.split("\0").filter((path) => path !== "");
+}
+
+/**
  * The worktrees of the repository of `dir`, default the directory of `sh`, from `git worktree list --porcelain`, the
  * main checkout first: `{ path, branch, bare, prunable }`, where `branch` is the full ref, or undefined when the
  * worktree is detached or bare.

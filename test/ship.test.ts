@@ -1274,6 +1274,7 @@ describe("workflows show", () => {
 			[
 				`${thermoloopId}/s1`,
 				[
+					call("sh git diff --no-renames --name-only -z [0-9a-f]{40} HE"),
 					call("sh git diff --binary --output=.{53}"),
 					...remembering("reviewer", 1),
 					call("sh git rev-parse --short HEAD"),

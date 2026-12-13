@@ -520,3 +520,154 @@ echo '{"number":74,"title":"Fix the README typo","body":"It says wrold.","headRe
 		expect(git(repo, "rev-parse", "fix-readme")).toBe(start);
 	});
 });
+
+/** The change of a planted branch: files and their new text, deleted files, and renames `[from, to]`. */
+type Plant = {
+	readonly write?: Record<string, string>;
+	readonly remove?: readonly string[];
+	readonly rename?: readonly (readonly [string, string])[];
+};
+
+async function writeFiles(files: Record<string, string>): Promise<void> {
+	for (const [path, text] of Object.entries(files)) {
+		await mkdir(dirname(join(repo, path)), { recursive: true });
+		await writeFile(join(repo, path), text);
+	}
+}
+
+/** A branch `name` from main, with one commit of `change`. `base` is committed on main first. */
+async function planted(name: string, change: Plant, base: Record<string, string> = {}): Promise<void> {
+	git(repo, "checkout", "-q", "main");
+	await writeFiles(base);
+	git(repo, "add", "-A");
+	git(repo, "commit", "-q", "--allow-empty", "-m", `base of ${name}`);
+	git(repo, "checkout", "-qb", name);
+	await writeFiles(change.write ?? {});
+
+	for (const path of change.remove ?? []) git(repo, "rm", "-q", path);
+
+	for (const [from, to] of change.rename ?? []) {
+		await mkdir(dirname(join(repo, to)), { recursive: true });
+		git(repo, "mv", from, to);
+	}
+
+	git(repo, "add", "-A");
+	git(repo, "commit", "-qm", `change of ${name}`);
+}
+
+describe("the germline tripwire of workflows thermoloop", () => {
+	it("escalates a lint config edit that the work item does not allow on round 1, with no model call", async () => {
+		await planted("lint", { write: { "vite.config.ts": "export default {}\n" } });
+
+		const run = await workflows(["thermoloop", "--json", "--item", ITEM], {
+			cwd: repo,
+			script: { verdicts: ["SHIP"] },
+		});
+
+		expect(run.code).toBe(1);
+		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
+		const reason = "the change edits selector paths that the work item does not allow: vite.config.ts";
+		const findings = "vite.config.ts matches the selector vite.config.ts, and the work item does not allow it.";
+		expect(result).toMatchObject({ status: "escalated", rounds: 1, reason, findings, handoff: "" });
+		expect(report).toEqual([`escalated ${ITEM} after 1 rounds`, reason, findings]);
+		expect(run.model.calls).toEqual([]);
+		expect(progressOf(run.stderr)).toEqual(["✓ round 1/3: review", "  ESCALATE"]);
+		const dir = join(root, "state", "workflows", "runs", run.id ?? "");
+		expect((await readdir(dir)).filter((name) => name.endsWith(".patch"))).toEqual([]);
+	});
+
+	it("escalates a change to each selector pattern, a deletion and a rename into or out of one", async () => {
+		const cases: readonly [string, Plant, Record<string, string>, string][] = [
+			["oxlint", { write: { "tools/oxlint/rules/deep/rule.js": "x\n" } }, {}, "tools/oxlint/rules/deep/rule.js"],
+			["vite", { write: { "vite.config.ts": "x\n" } }, {}, "vite.config.ts"],
+			["github", { write: { ".github/workflows/ci.yml": "x\n" } }, {}, ".github/workflows/ci.yml"],
+			["prompts", { write: { "workflows/prompts/review.md": "x\n" } }, {}, "workflows/prompts/review.md"],
+			["agents", { write: { "AGENTS.md": "x\n" } }, {}, "AGENTS.md"],
+			[
+				"deleted",
+				{ remove: ["workflows/prompts/old.md"] },
+				{ "workflows/prompts/old.md": "old\n" },
+				"workflows/prompts/old.md",
+			],
+			[
+				"into",
+				{ rename: [["docs/rule.js", "tools/oxlint/rule.js"]] },
+				{ "docs/rule.js": "rule\n" },
+				"tools/oxlint/rule.js",
+			],
+			["out", { rename: [[".github/ci.yml", "docs/ci.yml"]] }, { ".github/ci.yml": "ci\n" }, ".github/ci.yml"],
+		];
+
+		for (const [name, change, base, path] of cases) {
+			await planted(name, change, base);
+
+			const run = await workflows(["thermoloop", "--json", "--item", ITEM], {
+				cwd: repo,
+				script: { verdicts: ["SHIP"] },
+			});
+
+			expect([name, run.code, run.model.calls.length]).toEqual([name, 1, 0]);
+			const { value: result } = JSON.parse(run.stdout[1] ?? "");
+			expect(result.status).toBe("escalated");
+			expect(result.reason).toBe(`the change edits selector paths that the work item does not allow: ${path}`);
+			expect(result.findings).toContain(`${path} matches the selector`);
+		}
+	});
+
+	it("escalates before the review of round 2 when the fix round edits a selector path", async () => {
+		const run = await workflows(["thermoloop", "--json", "--item", ITEM], {
+			cwd: repo,
+			script: { edits: ["export default {}\n"], editPath: "vite.config.ts", verdicts: ["FIX", "SHIP"] },
+		});
+
+		expect(run.code).toBe(1);
+		const { value: result } = JSON.parse(run.stdout[1] ?? "");
+		expect(result).toMatchObject({
+			status: "escalated",
+			rounds: 2,
+			reason: "the change edits selector paths that the work item does not allow: vite.config.ts",
+		});
+		expect(result.findings).toContain("vite.config.ts matches the selector vite.config.ts");
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["review", "findings", "implement"]);
+		expect(progressOf(run.stderr).slice(-2)).toEqual(["✓ round 2/3: review", "  ESCALATE"]);
+	});
+
+	it("reviews a selector change that the work item allows, and escalates the near misses", async () => {
+		const cases: readonly [string, string, string, number][] = [
+			["named", "vite.config.ts", "Turn off a rule in vite.config.ts.", 0],
+			["pattern", "tools/oxlint/rules/a.js", "Change the rules in `tools/oxlint/**`.", 0],
+			["folder", ".github/workflows/ci.yml", "Edit .github/workflows/ to run the tests.", 0],
+			["children", "tools/oxlint/rules/b.js", "Edit tools/oxlint/rules/* for the new rule.", 0],
+			["flag", "AGENTS.md", "Fix the typo. allow-selectors", 0],
+			["phrase", "workflows/prompts/review.md", "Authorize editing the germline for the review prompt.", 0],
+			["other folder", "vite.config.ts", "Fix docs/vite.config.ts.", 1],
+			["longer name", "vite.config.ts", "Remove vite.config.ts.bak.", 1],
+			["sibling", "tools/oxlint/rules/b.js", "Fix tools/oxlint/rules/a.js.", 1],
+			["nested children", "tools/oxlint/rules/deep/c.js", "Edit tools/oxlint/rules/* for the new rule.", 1],
+			["prose", "AGENTS.md", "Allow selectors in the query API.", 1],
+			["negated", "AGENTS.md", "Do not allow changing selectors.", 1],
+		];
+
+		for (const [name, path, item, code] of cases) {
+			await planted(name.replace(" ", "-"), { write: { [path]: "x\n" } });
+			const run = await workflows(["thermoloop", "--item", item], { cwd: repo, script: { verdicts: ["SHIP"] } });
+
+			expect([name, run.code, run.model.calls.map((call) => call.kind)]).toEqual([
+				name,
+				code,
+				code === 0 ? ["review"] : [],
+			]);
+		}
+	});
+
+	it("reviews changes outside the selector paths as before", async () => {
+		await planted("outside", {
+			write: { "sub/AGENTS.md": "x\n", "src/vite.config.ts": "x\n", "docs/github.md": "x\n" },
+		});
+
+		const run = await workflows(["thermoloop", "--item", ITEM], { cwd: repo, script: { verdicts: ["SHIP"] } });
+
+		expect(run.code).toBe(0);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["review"]);
+	});
+});

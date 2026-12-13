@@ -374,6 +374,12 @@ declare function judgeCommit(
 declare function writePatch(path: string, from: string): Promise<string>;
 
 /**
+ * The paths that change from `from` to `HEAD`, from `git diff --no-renames --name-only -z`: added, modified and deleted
+ * paths, and both the old and the new path of a rename.
+ */
+declare function changedPaths(from: string): Promise<string[]>;
+
+/**
  * The worktrees of the repository of `dir`, default the directory of `sh`, from `git worktree list --porcelain`, the
  * main checkout first. `branch` is the full ref (`refs/heads/<name>`), or undefined when the worktree is detached or
  * bare. `prunable` says that the directory of the worktree is gone.

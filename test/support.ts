@@ -415,8 +415,10 @@ function textOf(message: Message): string {
 export type Script = {
 	/** Each implement turn commits its edit itself with bash. */
 	readonly commits?: boolean;
-	/** README.md after each implement turn; undefined changes nothing. */
+	/** The file `editPath` after each implement turn; undefined changes nothing. */
 	readonly edits?: readonly (string | undefined)[];
+	/** The file that the implement turns edit, README.md by default. */
+	readonly editPath?: string;
 	/** One more note of each implement turn, after its scripted note. */
 	readonly note?: string;
 	/** The review verdict of each round. */
@@ -641,11 +643,13 @@ export class FakeModel {
 
 				if (edit === undefined) return implemented(nth, "I found nothing to change.", this.#script);
 
+				const path = this.#script.editPath ?? "README.md";
+
 				const call = this.#script.commits
 					? fauxToolCall("bash", {
-							command: `printf '%s' '${edit}' > README.md && git commit -qam 'implementer ${nth}'`,
+							command: `printf '%s' '${edit}' > ${path} && git commit -qam 'implementer ${nth}'`,
 						})
-					: fauxToolCall("write", { path: "README.md", content: edit });
+					: fauxToolCall("write", { path, content: edit });
 
 				return fauxAssistantMessage(this.#script.probe ? [call, probe] : call, { stopReason: "toolUse" });
 			}
