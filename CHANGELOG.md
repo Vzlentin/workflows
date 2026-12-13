@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.8.2](https://github.com/Vzlentin/workflows/compare/v0.8.1...v0.8.2) (2026-12-13)
+
+
+### Features
+
+* **campaign:** judge only the whole branch, not each part ([76b8d2b](https://github.com/Vzlentin/workflows/commit/76b8d2bcd7aa5d53274e6735ddd8660758db9e1b))
+* **judge:** judge with the 7-question Design Sense rubric ([a49f107](https://github.com/Vzlentin/workflows/commit/a49f107c56928eb677a31e7e33dd12facd4056c7))
+* review the full change in every thermoloop round ([394c202](https://github.com/Vzlentin/workflows/commit/394c202df6a90cc452a0a7fa992fa35bfbd1ccc6))
+* **ship:** add direct and judge args to ship ([6b60832](https://github.com/Vzlentin/workflows/commit/6b608326bfd1fdfb39e6231c38fc21436c004c36))
+
+
+### Bug Fixes
+
+* **implement:** give the plan once when the item is the plan text ([853d122](https://github.com/Vzlentin/workflows/commit/853d1226e90b1ca149a2aacc90963f22b7187fc0))
+* **ship:** give the thermoloop no plan in direct mode ([00be30a](https://github.com/Vzlentin/workflows/commit/00be30a794d271ec36650373fe89586bb62629c2))
+
 ## [0.8.1](https://github.com/Vzlentin/workflows/compare/v0.8.0...v0.8.1) (2026-12-11)
 
 
