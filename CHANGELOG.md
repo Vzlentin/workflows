@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.3](https://github.com/Vzlentin/workflows/compare/v0.8.2...v0.8.3) (2026-12-13)
+
+
+### Features
+
+* **start:** take the served item's contract and text as run input ([4b42863](https://github.com/Vzlentin/workflows/commit/4b4286349de51dc2ef71c9de3e80d84acf4c3560))
+
 ## [0.8.2](https://github.com/Vzlentin/workflows/compare/v0.8.1...v0.8.2) (2026-12-13)
 
 
