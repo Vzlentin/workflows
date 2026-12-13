@@ -65,7 +65,8 @@ Each arg becomes a flag of `workflows <name>`. Give only the args that the user 
   item's contracts and text as its input. The run does not start when the host refuses the label,
   such as an item that is done or dropped, or a parley that ended. `land` of a run ID reports the commit for the run,
   and the host closes the item of its label.
-- `repo`: without it, the run uses the Git repository of the current directory. A local path uses that repository.
+- `repo`: with `serves: "item:<id>"`, the item's repository gives the repository and `.workflows/`; otherwise, without
+  `repo`, the run uses the Git repository of `cwd`. A local path uses that repository.
   Write the path in full, with no `~`: the tool does not expand it. For ship, campaign and rpi only, any other value,
   such as `owner/name`, is cloned with `gh` into the run directory. For thermoloop and judge, `repo` is the top
   level of a local repository, and the run works in its checkout.

@@ -224,25 +224,27 @@ export const USAGE =
 	"workflows <workflow | file.js | -> [<text>] [--<arg> <value>]... [--serves <label>, such as item:<id>, which gives the --repo]";
 
 /**
- * The checked arguments of `workflows <wf> ...`; throws `UsageError` or `Error` before a run directory exists.
+ * The checked arguments of `workflows <wf> ...`; throws `UsageError` or `Error` before a run directory exists. The
+ * directory `project` gives the `.workflows/` folder; `io.cwd` resolves the paths of the arguments.
  * `deferred` is the text arg that the start fills from the served item, and is not part of the arguments.
  */
 export async function parse(
 	[word = "", ...argv]: readonly string[],
 	io: Io,
+	project: string,
 ): Promise<{ readonly args: Args; readonly deferred: DeferredText | undefined }> {
-	const found = await findScript(word, io);
+	const found = await findScript(word, io, project);
 	const meta = await readMeta(found.source, found.name);
 	const values = await parseValues(meta, argv, io, usageOf(found.name, meta));
 	const { args, prompts, agents, labels, item, deferred, repo, base, branch } = values;
-	const bundle = prompts === undefined ? found.bundle : await loadBundle(io.cwd, resolve(io.cwd, prompts));
+	const bundle = prompts === undefined ? found.bundle : await loadBundle(project, resolve(io.cwd, prompts));
 	const failed = problem(found.source, found.name, bundle);
 
 	if (failed !== undefined) throw new Error(failed);
 
 	const resolved = { ...bundle, agents: mergeRoles([agents, bundle.agents]), main: found.source };
 
-	const tables = await projectFolder(io.cwd);
+	const tables = await projectFolder(project);
 	const parsed = { name: found.name, args, meta, bundle: resolved, agents, labels, tables, repo, base, branch };
 
 	return { args: item === undefined ? parsed : { ...parsed, item }, deferred };

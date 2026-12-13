@@ -154,17 +154,16 @@ function detailLines(
 }
 
 /**
- * The environment of a command of the session of `ctx` in `directory`: Pi's environment, with `PI_SESSION_ID` set to
- * the session ID, so the session is the caller of the runs of the command, and with `HARNESS_HOST` set to the host of
- * the directory of the session when it is also the host of `directory`. Otherwise it has no `HARNESS_HOST`, so a run
- * has no caller and its result comes in no message.
+ * The environment of a command of the session of `ctx`: Pi's environment, with `PI_SESSION_ID` set to the session ID,
+ * so the session is the caller of the runs of the command, and with `HARNESS_HOST` set to the host of the directory of
+ * the session, whatever the directory of the command.
  */
-function sessionEnv(hosts: Hosts, ctx: ExtensionContext, directory: string): NodeJS.ProcessEnv {
-	const { HARNESS_HOST: _host, ...env } = process.env;
-	const host = hosts.resolveHost(process.env, ctx.cwd);
-	const session = { ...env, PI_SESSION_ID: ctx.sessionManager.getSessionId() };
-
-	return hosts.resolveHost(process.env, directory) === host ? { ...session, HARNESS_HOST: host } : session;
+function sessionEnv(hosts: Hosts, ctx: ExtensionContext): NodeJS.ProcessEnv {
+	return {
+		...process.env,
+		PI_SESSION_ID: ctx.sessionManager.getSessionId(),
+		HARNESS_HOST: hosts.resolveHost(process.env, ctx.cwd),
+	};
 }
 
 /**
@@ -192,7 +191,7 @@ export function workflowTool(command: readonly string[], watcher: Watcher, tool:
 
 			const call: Promise<WorkflowOutcome> = tool
 				.runCli(command, args, directory, {
-					env: sessionEnv(hosts, ctx, directory),
+					env: sessionEnv(hosts, ctx),
 					stdin: params.script,
 					signal,
 					// The follow of a background run starts at its run line, so a call that is cut after it still shows its step.

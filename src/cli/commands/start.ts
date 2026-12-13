@@ -3,7 +3,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Client } from "@vzlentin/harness/client";
 import { resolveHost } from "@vzlentin/harness/hosts";
-import { servedItemId } from "../../launch/args.ts";
+import { servedItemOf } from "../../launch/args.ts";
 import {
 	callerOf,
 	drivenInput,
@@ -19,7 +19,14 @@ import { PLACEMENT_OPTIONS } from "../../workflow/meta.ts";
 import type { Background } from "../follow.ts";
 import { connectTo, Refused, runsDirectory, startTask } from "../host.ts";
 import type { Terminal } from "../main.ts";
-import { itemReader, itemRepository, servedText } from "../repository.ts";
+import {
+	type ItemReader,
+	type ItemRepository,
+	itemReader,
+	itemRepository,
+	lookUpRepository,
+	servedText,
+} from "../repository.ts";
 import { followAnswering } from "./resume.ts";
 
 export async function start(
@@ -28,39 +35,47 @@ export async function start(
 	json: boolean,
 	background: boolean,
 ): Promise<number> {
-	const { args: parsed, deferred } = await parse(args, terminal);
 	const id = newRunId();
 	const directory = join(runsDirectory(), id);
 	const host = resolveHost(process.env, terminal.cwd);
 	const key = taskKey(id, 1);
-	await mkdir(directory, { recursive: true });
-	// A run directory whose host file names no task is an unstarted run, which `list` shows and `sweep` removes.
-	await writeHost(directory, host);
 	const caller = callerOf(process.env, host);
+	const item = servedItemOf(args.slice(1));
 	let client: Client | undefined;
 	let input: ScriptInput | undefined;
 	let task: number;
 	let sent = false;
 
 	try {
-		const item = servedItemId(parsed.labels);
+		// A run that serves an item loads `.workflows/` from the repository of the item, lands in it, and takes its blank
+		// goal or item from the item. The host gives them before anything is prepared, and the saved input keeps the text
+		// for a resume. An item with no repository loads `.workflows/` from the current directory.
+		let served: { client: Client; item: number; read: ItemReader; repository: ItemRepository } | undefined;
+
+		if (item !== undefined) {
+			terminal.following(true);
+			const connection = await connectTo(terminal, host, true);
+			client = connection;
+			const read = itemReader(connection, item);
+			served = { client: connection, item, read, repository: await lookUpRepository(connection, read, item) };
+		}
+
+		const project = served?.repository.kind === "found" ? served.repository.path : terminal.cwd;
+		const { args: parsed, deferred } = await parse(args, terminal, project);
+		await mkdir(directory, { recursive: true });
+		// A run directory whose host file names no task is an unstarted run, which `list` shows and `sweep` removes.
+		await writeHost(directory, host);
 		let repo = parsed.repo;
 		let given = parsed.args;
 
-		// A script with no `--repo` looks up no repository, and a script whose text args are given reads no text.
-		const placed = PLACEMENT_OPTIONS[parsed.meta.placement].includes("repo");
-
-		if (item !== undefined && (placed || deferred !== undefined)) {
-			// A run that serves an item lands in the repository of the item, and takes its blank goal or item from the item.
-			// The host gives both before anything is prepared, and the saved input keeps the text for a resume.
-			terminal.following(true);
-			client = await connectTo(terminal, host, true);
-			const read = itemReader(client, item);
-
-			if (placed) repo = await itemRepository(client, read, item, parsed.repo, terminal.cwd);
+		if (served !== undefined) {
+			// A script with no `--repo` option takes no repository from the item, and a script whose text args are given reads no text.
+			if (PLACEMENT_OPTIONS[parsed.meta.placement].includes("repo")) {
+				repo = await itemRepository(served.repository, served.item, parsed.repo, terminal.cwd);
+			}
 
 			if (deferred !== undefined) {
-				const text = await servedText(client, read, item, deferred);
+				const text = await servedText(served.client, served.read, served.item, deferred);
 
 				if (text !== undefined) given = { ...given, [deferred.arg]: text };
 			}

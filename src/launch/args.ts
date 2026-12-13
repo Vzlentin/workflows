@@ -62,6 +62,25 @@ export function servedItemId(labels: readonly string[]): number | undefined {
 	return undefined;
 }
 
+/**
+ * The ID of the work item that `argv`, the arguments after the script word, serves: the last `--serves <label>` or
+ * `--serves=<label>` before `--`, as `parseArgs` reads it. It is known before the script is found.
+ */
+export function servedItemOf(argv: readonly string[]): number | undefined {
+	let label: string | undefined;
+
+	for (let index = 0; index < argv.length; index++) {
+		const token = argv[index] ?? "";
+
+		if (token === "--") break;
+
+		if (token === "--serves") label = argv[++index];
+		else if (token.startsWith("--serves=")) label = token.slice("--serves=".length);
+	}
+
+	return label === undefined ? undefined : servedItemId([label]);
+}
+
 /** The text args that the served item can fill: the item or the goal of the run. */
 const SERVED_TEXT_ARGS: readonly string[] = ["goal", "item"];
 

@@ -645,7 +645,8 @@ The research, plan, implement, review and judge sessions use the roles `research
 agent: the Pi default model and thinking level. The commit message session sets the thinking level `low` in its call. See [Roles](#roles). Every session gets the same tools, and the same instructions: the session is not the
 user's main agent. Like every workflow script, `ship` and `campaign` read the scripts, prompts and agents table of the
 package and of the project folder `.workflows/` of the current directory, also when `--repo` selects another
-repository. See [Workflow scripts](#workflow-scripts). `{ "planner": { "model": "openai/gpt-5" } }` in
+repository. A run that serves a work item with a repository reads them from that repository: see [Serves](#serves).
+See [Workflow scripts](#workflow-scripts). `{ "planner": { "model": "openai/gpt-5" } }` in
 `.workflows/agents.json`, for example, gives the planner another model.
 
 Sessions are children of harness's children library in the harness host of the run, and use the host's
@@ -695,7 +696,8 @@ prints `workflows: <error>`, then `usage:` and the usage line of that command, s
 argument.
 
 The project folder is `.workflows/` at the root of the current directory's Git repository, or in the current
-directory outside a repository. It has the shape of the script side of the package, `workflows/` of the package: it
+directory outside a repository. A root run that serves a work item with a repository takes the `.workflows/` of that
+repository: see [Serves](#serves). It has the shape of the script side of the package, `workflows/` of the package: it
 can hold `scripts/*.js`, `prompts/*.md` and `agents.json`. A project file adds to the package files, and replaces
 the package file of the same name in the same folder. Only the package has `lib/`. The `agents.json` tables do not
 replace each other: they merge by role name and field, as [Roles](#roles) says.
@@ -778,7 +780,7 @@ export const meta = {
   `cd <path> && workflows <wf>` would. There is no clone and no new worktree. Any other value fails with
   `--repo <value> is not the top level of a Git repository` and the usage line of the script, and exits 2, before the
   run starts. The project folder `.workflows/`, the files of the arguments, `--prompts` and the harness host stay
-  those of the current directory. A run that serves a work item runs in the repository of the item: see
+  those of the current directory, apart from the project folder of a run that serves a work item. A run that serves a work item runs in the repository of the item: see
   [Serves](#serves). `judge` and `thermoloop` have it. `repo` is then a reserved argument name. A `repo`
   that is not a boolean fails with `meta.repo is not a boolean`, and `repo: true` with `worktree: true` fails with
   `meta.repo is for a script without meta.worktree`.
@@ -1217,7 +1219,7 @@ of every prompt, the instructions of every `<name>.after.md` apart from them, th
 option), `labels` of `--serves` (`[]` without the option), `item`, the absolute path of the work item file that
 the positional argument names (none for inline text, for stdin and in a child run), the args, with the input text that
 a served item gives, the project folder of the
-start (none in a child run) and the directory of the run: the current directory, or the repository of `--repo` with
+start (none in a child run; the one of the repository of a served item that has one) and the directory of the run: the current directory, or the repository of `--repo` with
 `repo: true`. Resume and `run()` use these saved
 inputs, so a later edit of a script or prompt, in the package or `.workflows/`, changes only new runs. The shared
 instructions of the sessions are not saved: a resume uses the text of the loaded code.
@@ -1227,7 +1229,8 @@ ended, also of a waiting run with `--answer`, reads the tables again, merges the
 the result as the agents table of the new task:
 
 - The project table is `agents.json` of the project folder of the start, which the run saves: the folder of the
-  directory where the start ran, also for a `repo: true` script started with `--repo`.
+  directory where the start ran, also for a `repo: true` script started with `--repo`, or the folder of the repository
+  of the served item.
 - The user table comes from the environment of the resume command. The `workflow` tool runs `resume` as a command
   too.
 - A bad table fails the resume before any task starts, with `workflows: <file>: <problem>` and exit 1. With `--answer`,
@@ -1291,6 +1294,15 @@ the start: the command prints `workflows: <reason of the host>` and exits 1, and
 resume after its entry refuses the label does not start. `land` of a run ID reports the commit that it lands for the first task of the
 run (see [Land](#land)), and the host acts on the labels of that task. `serves` is a reserved argument name.
 
+A root run that serves `item:<id>` reads its project folder `.workflows/` (scripts, prompts and `agents.json`) from
+the repository of the item, whatever its placement and its current directory. Before it finds the script, the command
+scans its arguments up to `--` for `--serves item:<id>` or `--serves=item:<id>`, connects to the host and looks up the
+repository of the item as below. When the lookup gives a repository, the command finds the script in its
+`.workflows/` and saves that folder as the project folder of the start. Otherwise, also in each refusal case below, the
+project folder is the one of the current directory, and the refusal comes after the script is found, for a
+`worktree: true` or `repo: true` script only. The files of the arguments, `--prompts` and `--repo` stay relative to the
+current directory. An error of the connection, of `repo list` or of `item read` refuses the start of any script.
+
 A root run of a `worktree: true` or `repo: true` script that serves `item:<id>` runs in the repository of the item.
 Before it prepares the run, the command asks the host for the repositories of the project, with the request
 `{ "type": "repo", "action": "list" }`, which gives `{ "repositories": [{ "name", "path" }] }`. When no loaded entry
@@ -1311,7 +1323,8 @@ with `--repo <path>` of that repository. These cases refuse the start, and a new
 - A `--repo` whose path, relative to the current directory, is not that repository: `--repo <value> is not <path>,
   the repository <name> of item <id>`, exit 2. An `owner/name` value never matches.
 
-A script that runs here, such as `land`, and a child run do not look up the repository of the item. A resume uses the
+A script that runs here, such as `land`, runs in the current directory, and these cases do not refuse it. A child
+run does not look up the repository of the item. A resume uses the
 saved input.
 
 A root run that serves `item:<id>` reads its input text from the item when its script has a `text` argument named
@@ -2391,8 +2404,9 @@ The tool takes one of `name`, `script`, `resume` or `save`, plus `args` with `na
   error `background works only with name, script or resume`, and no command starts.
 - `cwd`, with `name` or `script`, is the absolute path of the directory where the command starts, in place of the
   directory of the conversation. The project scripts, the `.workflows` configuration and the default repository of the
-  run come from it. The harness host of the host tool stays the host of the conversation; the extension of Pi sets
-  `HARNESS_HOST` only when the host of `cwd` is the host of the session, so its run is a run of the host of `cwd`. The commands that follow a run, `resume` and the
+  run come from it, apart from a run that serves a work item with a repository (see [Serves](#serves)). The harness
+  host stays the host of the conversation, also when `cwd` is in the folder of another host: the host tool and the
+  extension of Pi both set `HARNESS_HOST` to it. The commands that follow a run, `resume` and the
   `wait` of a background run in Pi, run in the directory of the conversation, and find the run by its ID through the
   `project` file of its run directory, as from any directory. With `resume` or `save`, it is
   the error `cwd works only with name or script`. A relative path is the error `cwd must be an absolute path: <cwd>`,
@@ -2446,10 +2460,9 @@ These are the fields of the JSON outcome line of the command.
 ### Background runs in Pi
 
 The extension runs each command with the environment of Pi, plus `PI_SESSION_ID` set to the ID of the session
-(`ctx.sessionManager.getSessionId()`), so the session is the caller of its runs. When the host of the directory of the
-call is the host of the directory of the session (`resolveHost` of `@vzlentin/harness/hosts`), it also sets
-`HARNESS_HOST` to that host. Otherwise the environment has no `HARNESS_HOST`, so the run has no caller and its
-result comes in no message: the result of the call has `posts: false`, and its text says so. The result of a run that
+(`ctx.sessionManager.getSessionId()`), so the session is the caller of its runs, and `HARNESS_HOST` set to the host of
+the directory of the session (`resolveHost` of `@vzlentin/harness/hosts`), also for a call whose `cwd` is in the
+folder of another host. The run is then a run of the session host. The result of a run that
 the session started in its host comes as a message of the harness host, in the reply of the `answers` request of the
 session, see [The `workflow` tool of the host](#the-workflow-tool-of-the-host). The extension posts nothing.
 

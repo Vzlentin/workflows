@@ -63,9 +63,12 @@ export function problem(source: string, name: string, bundle: Bundle): string | 
 
 type Found = { readonly name: string; readonly source: string; readonly bundle: Bundle };
 
-/** `-` for stdin, a `.js` file or a path relative to the current directory, or a script name of the bundle. */
-export async function findScript(word: string, io: Io): Promise<Found> {
-	const bundle = await loadBundle(io.cwd);
+/**
+ * `-` for stdin, a `.js` file or a path relative to the current directory, or a script name of the bundle of the
+ * directory `project`.
+ */
+export async function findScript(word: string, io: Io, project = io.cwd): Promise<Found> {
+	const bundle = await loadBundle(project);
 
 	if (word === "-") {
 		const source = await io.stdin();

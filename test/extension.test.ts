@@ -1033,7 +1033,7 @@ describe("a background run of the workflow tool", () => {
 		expect(renders()).toBe(drawn);
 	});
 
-	it("runs the command with the session ID, and with the host of the session when the directory of the call has the same host", async () => {
+	it("runs the command with the session ID and the host of the session", async () => {
 		const other = join(root, "other");
 		await mkdir(other);
 		await call({ name: "ok" });
@@ -1042,17 +1042,17 @@ describe("a background run of the workflow tool", () => {
 		expect(await envs(other)).toEqual([`${SESSION} main`]);
 	});
 
-	it("runs the command with no host when the directory of the call has another host, and keeps posts false", async () => {
+	it("runs the command with the host of the session when the directory of the call has another host, and posts", async () => {
 		const elsewhere = join(root, ELSEWHERE);
 		await mkdir(elsewhere);
 		const params = { name: "ship", background: true, cwd: elsewhere };
 		const result = await tool.execute("call-1", params, undefined, undefined, contextOf(root));
-		expect(await envs(elsewhere)).toEqual([`${SESSION} none`]);
-		expect(result.structuredContent).toEqual(expect.objectContaining({ runId: "rb", posts: false }));
+		expect(await envs(elsewhere)).toEqual([`${SESSION} main`]);
+		expect(result.structuredContent).toEqual(expect.objectContaining({ runId: "rb", posts: true }));
 		expect(result.content).toEqual([
 			{
 				type: "text",
-				text: 'run rb started in the background; no message in this conversation gives its result; follow it with resume: "rb", or stop it with the command workflows stop rb',
+				text: 'run rb started in the background; its result comes as a message in this conversation when it ends; follow it with resume: "rb", or stop it with the command workflows stop rb',
 			},
 		]);
 	});

@@ -58,55 +58,81 @@ export function itemReader(client: Client, item: number): ItemReader {
 }
 
 /**
- * The repository of a run that serves the item `item`, from the host of `client` and the item that `read` gives: the
- * real path of the repository that the item names, or of the only repository of the project. A host with no entry that serves `repo`, or a project with
- * no repository, gives `repo`, the `--repo` of the command; with no `repo` and a `cwd` outside Git, it throws. A `repo`
- * that is not the item's repository, resolved from `cwd`, throws `UsageError`.
+ * The repository of a served item, as the host gives it: none when the project lists no repository (`listed` is false
+ * when no entry of the host serves `repo`), the real path of the repository that the item names or of the only
+ * repository of the project, or the problem that gives neither.
  */
-export async function itemRepository(
-	client: Client,
-	read: ItemReader,
-	item: number,
-	repo: string | undefined,
-	cwd: string,
-): Promise<string | undefined> {
+export type ItemRepository =
+	| { readonly kind: "none"; readonly listed: boolean }
+	| { readonly kind: "found"; readonly name: string; readonly path: string }
+	| { readonly kind: "problem"; readonly message: string };
+
+/** The repository of the item `item` from the host of `client` and the item that `read` gives. */
+export async function lookUpRepository(client: Client, read: ItemReader, item: number): Promise<ItemRepository> {
 	const listed = await listRepositories(client);
 	const repositories = listed?.repositories ?? [];
 
-	if (repositories.length === 0) {
-		if (repo === undefined && !(await gitSucceeds(cwd, "rev-parse", "--show-toplevel"))) {
-			const add = listed === undefined ? "" : ": projects repo add <name> <path>";
-
-			throw new Error(`item ${item}: the project has no repository, and ${cwd} is not in a Git repository${add}`);
-		}
-
-		return repo;
-	}
+	if (repositories.length === 0) return { kind: "none", listed: listed !== undefined };
 
 	const { repository } = await read();
 	const only = repositories.length === 1 ? repositories[0] : undefined;
 	const name = repository ?? only?.name;
 
 	if (name === undefined) {
-		throw new Error(
-			`item ${item} has no repository, and the project has ${repositories.length}: projects item set ${item} --repository <name>`,
-		);
+		return {
+			kind: "problem",
+			message: `item ${item} has no repository, and the project has ${repositories.length}: projects item set ${item} --repository <name>`,
+		};
 	}
 
 	const named = repositories.find((candidate) => candidate.name === name);
 
-	if (named === undefined) throw new Error(`item ${item}: the project has no repository ${name}`);
+	if (named === undefined) return { kind: "problem", message: `item ${item}: the project has no repository ${name}` };
 	const path = await repositoryAt(named.path);
 
 	if (path === undefined) {
-		throw new Error(`item ${item}: repository ${name} at ${named.path} is not the top level of a Git repository`);
+		return {
+			kind: "problem",
+			message: `item ${item}: repository ${name} at ${named.path} is not the top level of a Git repository`,
+		};
 	}
 
-	if (repo !== undefined && (await repositoryAt(resolve(cwd, repo))) !== path) {
-		throw new UsageError(`--repo ${repo} is not ${path}, the repository ${name} of item ${item}`);
-	}
+	return { kind: "found", name, path };
+}
 
-	return path;
+/**
+ * The repository of a run that serves the item `item`, whose repository is `found`. A project with no repository gives
+ * `repo`, the `--repo` of the command; with no `repo` and a `cwd` outside Git, it throws. A problem throws. A `repo`
+ * that is not the item's repository, resolved from `cwd`, throws `UsageError`.
+ */
+export async function itemRepository(
+	found: ItemRepository,
+	item: number,
+	repo: string | undefined,
+	cwd: string,
+): Promise<string | undefined> {
+	switch (found.kind) {
+		case "none": {
+			if (repo === undefined && !(await gitSucceeds(cwd, "rev-parse", "--show-toplevel"))) {
+				const add = found.listed ? ": projects repo add <name> <path>" : "";
+
+				throw new Error(`item ${item}: the project has no repository, and ${cwd} is not in a Git repository${add}`);
+			}
+
+			return repo;
+		}
+
+		case "problem":
+			throw new Error(found.message);
+
+		case "found": {
+			if (repo !== undefined && (await repositoryAt(resolve(cwd, repo))) !== found.path) {
+				throw new UsageError(`--repo ${repo} is not ${found.path}, the repository ${found.name} of item ${item}`);
+			}
+
+			return found.path;
+		}
+	}
 }
 
 /** The repositories of the project of the host of `client`; `undefined` when no entry of the host serves `repo`. */
