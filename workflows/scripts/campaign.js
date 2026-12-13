@@ -2,9 +2,9 @@
 // `item`. Each part ships through ship.js with no judge, as one commit on top of the part before it. A part that does
 // not ship is reset, gets a rundown and a question, and the answer goes back to the split. When every part shipped,
 // judge.js judges the change of the whole campaign against the goal: no part gets its own judge. A rejected campaign
-// judge gets one thermoloop.js on the change of the whole campaign, from its start commit, and judge.js judges it
-// again: the second judge gives the status. The first review of that thermoloop gets the findings and the divergence of
-// the first judge. The engine renames the branch from `subject` of the result, and sets its `change`.
+// judge gets one implement.js on its findings and its divergence, then, when it implemented them, one thermoloop.js on
+// the change of the whole campaign, from its start commit, and judge.js judges it again: the second judge gives the
+// status. The engine renames the branch from `subject` of the result, and sets its `change`.
 // Each part is a todo of the run, not an item of the board: `open` after its split, `doing` from its part step, `done`
 // when it ships, and `dropped` at its reset or when a new split replaces it.
 // Every Git step is safe to repeat: a resume runs a step again when its result was not saved.
@@ -20,7 +20,8 @@ export const meta = {
 		{ kind: "agent", role: "planner", label: "split" },
 		{ kind: "loop", label: "each part: ship", steps: [{ kind: "run", workflow: "ship", label: "ship" }] },
 		{ kind: "run", workflow: "judge", label: "judge" },
-		{ kind: "run", workflow: "thermoloop", label: "if rejected: thermoloop" },
+		{ kind: "run", workflow: "implement", label: "if rejected: implement" },
+		{ kind: "run", workflow: "thermoloop", label: "if implemented: thermoloop" },
 		{ kind: "run", workflow: "judge", label: "judge again" },
 	],
 }
@@ -144,16 +145,30 @@ function stoppedAt(n, item, result, rundown) {
 	return { status: "stopped", items, rundown, report: [`stopped ${name} at part ${n}: ${cwd}`, rundown] }
 }
 
-// A first rejected judge gets one thermoloop on the change of the whole campaign, and a second judge. The thermoloop
-// commits its rounds on the campaign branch, and leaves its round patches in its own run directory. A blocked or
-// stopped thermoloop still gets the second judge.
+// A first rejected judge gets one implement of its findings and its divergence against the goal, from HEAD. When the
+// implement changed the branch, one thermoloop reviews the change of the whole campaign, with the implementer's reply.
+// The thermoloop commits its rounds on the campaign branch, and leaves its round patches in its own run directory. A
+// blocked implement, or a blocked or stopped thermoloop, still gets the second judge.
 async function judgeAgain(firstJudge) {
 	const { findings, divergence } = firstJudge
 	const judged = [...findings.map((finding) => `- ${finding}`), ...(diverged(divergence) ? [`Divergence: ${divergence}`] : [])].join("\n")
-	const loop = await run("thermoloop", { item: goal, start: first, rounds, memory: notes.ref, judged })
+	const start = await sh(["git", "rev-parse", "HEAD"])
+	const fixed = await run("implement", { plan: goal, item: goal, findings: judged, start, memory: notes.ref })
+
+	const loop =
+		fixed.status === "implemented"
+			? await run("thermoloop", { item: goal, start: first, rounds, memory: notes.ref, reply: fixed.reply })
+			: undefined
+
 	const judge = await run("judge", { item: goal, start: first })
 	const head = await shortHead()
-	const line = `  first judge ${firstJudge.score.toFixed(2)}, thermoloop ${loop.status} after ${count(loop.rounds, "round")}`
+
+	const pass =
+		loop === undefined
+			? `implement ${fixed.status}, no thermoloop`
+			: `implemented, thermoloop ${loop.status} after ${count(loop.rounds, "round")}`
+
+	const line = `  first judge ${firstJudge.score.toFixed(2)}, ${pass}`
 
 	return { judge, head, lines: [line] }
 }

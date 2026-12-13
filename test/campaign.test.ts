@@ -279,7 +279,7 @@ describe("workflows campaign", () => {
 		expect(Object.keys(shipped[0].child)).toEqual(["todos", "calls"]);
 	});
 
-	it("runs a thermoloop on the whole change after a rejected campaign judge, and judges it again", async () => {
+	it("implements the findings of a rejected campaign judge, reviews the whole change, and judges it again", async () => {
 		const run = await workflows(["campaign", "--json", GOAL], {
 			cwd: repo,
 			script: {
@@ -287,7 +287,6 @@ describe("workflows campaign", () => {
 				edits: [FIXED, FIX],
 				commit: [COMMIT],
 				judge: [REJECTED_Q1],
-				verdicts: ["SHIP", "FIX"],
 			},
 		});
 
@@ -298,21 +297,21 @@ describe("workflows campaign", () => {
 		expect(git(worktree, "log", "-1", "--format=%s")).toBe(FIX_COMMIT.subject);
 		const head = git(worktree, "rev-parse", "--short", "HEAD");
 		expect(report[0]).toBe(`done Fix the README in 1 part, judge 1.00, ${head}`);
-		expect(report[1]).toBe("  first judge 0.86, thermoloop approved after 2 rounds");
+		expect(report[1]).toBe("  first judge 0.86, implemented, thermoloop approved after 1 round");
 		expect(result.head).toBe(head);
 		expect(await readFile(join(worktree, "README.md"), "utf8")).toBe(FIX);
 
 		const json = JSON.parse((await workflows(["show", run.id ?? "", "--json"], { cwd: root })).stdout[0] ?? "");
 		const ran = json.calls.filter((call: { kind: string }) => call.kind === "run");
 		const labels = ran.map((call: { label: string }) => call.label.split(" ")[0]);
-		expect(labels).toEqual(["ship", "judge", "thermoloop", "judge"]);
+		expect(labels).toEqual(["ship", "judge", "implement", "thermoloop", "judge"]);
 		expect(run.model.count("judge")).toBe(2);
-		const loop = ran[2].label.split(" ")[1];
-		// The first round reviews the change of the whole campaign, from its start commit.
-		expect(await readFile(join(runs(), loop, "round-1.patch"), "utf8")).toContain("+Hello world");
+		const loop = ran[3].label.split(" ")[1];
+		// The first round reviews the change of the whole campaign, from its start commit, not from the implement start.
+		expect(await readFile(join(runs(), loop, "round-1.patch"), "utf8")).toContain("-Hello wrold");
 	});
 
-	it("gives the first review of the thermoloop the findings and the divergence of the first judge", async () => {
+	it("gives the implement the findings and the divergence of the first judge, and no review a judged section", async () => {
 		const run = await workflows(["campaign", "--json", GOAL], {
 			cwd: repo,
 			script: {
@@ -320,15 +319,42 @@ describe("workflows campaign", () => {
 				edits: [FIXED, FIX],
 				commit: [COMMIT],
 				judge: [{ ...REJECTED_Q1, divergence: "the README keeps a second typo." }],
-				verdicts: ["SHIP", "FIX"],
 			},
 		});
 
 		expect(run.code).toBe(0);
-		expect(run.model.find("review", 1)?.prompt).toContain(
-			"## judged\n- 1 FAIL: the typo stays.\nDivergence: the README keeps a second typo.\n",
+		expect(run.model.find("implement", 1)?.prompt).toContain(
+			"## findings\n- 1 FAIL: the typo stays.\nDivergence: the README keeps a second typo.",
 		);
-		expect(run.model.find("review", 2)?.prompt).not.toContain("## judged\n");
+		expect(run.model.count("review")).toBe(2);
+
+		for (const call of run.model.calls) expect(call.prompt).not.toContain("## judged");
+	});
+
+	it("judges again with no thermoloop when the implement of the judge findings changes nothing", async () => {
+		const run = await workflows(["campaign", "--json", GOAL], {
+			cwd: repo,
+			script: {
+				items: [[FIRST]],
+				edits: [FIXED],
+				commit: [COMMIT],
+				judge: [REJECTED_Q1],
+			},
+		});
+
+		expect(run.code).toBe(0);
+		const { report } = JSON.parse(run.stdout[1] ?? "");
+		expect(report[1]).toBe("  first judge 0.86, implement blocked, no thermoloop");
+		const json = JSON.parse((await workflows(["show", run.id ?? "", "--json"], { cwd: root })).stdout[0] ?? "");
+		const ran = json.calls.filter((call: { kind: string }) => call.kind === "run");
+		expect(ran.map((call: { label: string }) => call.label.split(" ")[0])).toEqual([
+			"ship",
+			"judge",
+			"implement",
+			"judge",
+		]);
+		expect(run.model.count("review")).toBe(1);
+		expect(run.model.count("judge")).toBe(2);
 	});
 
 	it("rejects a campaign that the judge after the thermoloop still rejects", async () => {
@@ -339,7 +365,6 @@ describe("workflows campaign", () => {
 				edits: [FIXED, FIX],
 				commit: [COMMIT],
 				judge: [REJECTED_Q1, REJECTED_Q1],
-				verdicts: ["SHIP", "FIX"],
 			},
 		});
 
@@ -347,7 +372,7 @@ describe("workflows campaign", () => {
 		const { report, result: runResult } = JSON.parse(run.stdout[1] ?? "");
 		expect(runResult).toMatchObject({ status: "rejected", code: 1 });
 		expect(report[0]).toMatch(/^rejected Fix the README in 1 part, judge 0\.86, [0-9a-f]+$/);
-		expect(report[1]).toBe("  first judge 0.86, thermoloop approved after 2 rounds");
+		expect(report[1]).toBe("  first judge 0.86, implemented, thermoloop approved after 1 round");
 		expect(run.model.count("judge")).toBe(2);
 		expect(report).toContain("  finding 1 FAIL: the typo stays.");
 	});
@@ -357,7 +382,7 @@ describe("workflows campaign", () => {
 			cwd: repo,
 			script: {
 				items: [[FIRST]],
-				edits: [FIXED],
+				edits: [FIXED, FIX],
 				commit: [COMMIT],
 				judge: [REJECTED_Q1],
 				verdicts: ["SHIP", "FIX"],
@@ -367,7 +392,7 @@ describe("workflows campaign", () => {
 		expect(run.code).toBe(0);
 		const { report, result: runResult } = JSON.parse(run.stdout[1] ?? "");
 		expect(runResult).toEqual({ status: "done", code: 0, score: 1 });
-		expect(report[1]).toBe("  first judge 0.86, thermoloop stopped after 1 round");
+		expect(report[1]).toBe("  first judge 0.86, implemented, thermoloop stopped after 1 round");
 		expect(run.model.count("judge")).toBe(2);
 	});
 

@@ -21,7 +21,8 @@ the top of the script declares its arguments. See [Workflow scripts](#workflow-s
 message turn and the squash, and the child run `workflows/scripts/judge.js` on the squashed commit. `campaign` creates the
 worktree in the same way, runs `workflows/scripts/ship.js` with no judge once for each work item, and
 `workflows/scripts/judge.js` once on the change of all the items.
-When that judge rejects the change, `campaign` runs `workflows/scripts/thermoloop.js` once on that change, and `judge.js` again.
+When that judge rejects the change, `campaign` runs `workflows/scripts/implement.js` once on its findings, then
+`workflows/scripts/thermoloop.js` once on that change when the implement changed it, and `judge.js` again.
 
 ```text
 research session:   research (documents the code as it is)
@@ -338,9 +339,10 @@ Each round reviews the change, and on FIX the reviewer's findings are implemente
 has the step `round <n>/<rounds>: review`, after `round <n>/<rounds>: implement` from round 2.
 `ship` gives the script `start`, the commit that the change starts from, and `item`, so the script does none of the
 steps above, and `plan` and `reply` from `rpi`: every review and fix round gets the plan, and every review gets the reply of the last round. It also gives `memory`, the `ref` of its run memory.
-After a rejected campaign judge, `campaign` gives `start`, `item` (the goal), `rounds`, `memory` and `judged` (the
-findings and the divergence of that judge). It gives no `patches`, so the round patches go into the run directory of
-the thermoloop. `judged` is also the option `--judged`.
+After a rejected campaign judge and the implement of its findings, `campaign` gives `start`, `item` (the goal),
+`rounds`, `memory` and `reply` (the reply of that implement). It gives no `patches`, so the round patches go into the
+run directory of the thermoloop. The thermoloop starts with a review and fixes only what its own reviews find: a
+caller with known findings, such as those of a judge, has them implemented before it runs the thermoloop.
 
 The step `round <n>/<rounds>: implement` runs [implement](#implement) as a child run, with the plan that the
 caller gave (the same in every round, empty without a caller), the findings of the review of round `<n-1>`, round `<n>`, the commit of `HEAD` before the round as the start commit, the work item as `item`, no message, and the `ref` of the run memory:
@@ -353,8 +355,7 @@ caller gave (the same in every round, empty without a caller), the findings of t
 
 The implement step logs the size of the round's change, `+<insertions> -<deletions> in <n> file(s)` or `no new
 changes`, and the review step logs `SHIP`, `FIX` or `ESCALATE`. The review session gets the work item, the plan that the
-caller gave (none without a caller), the implementer's reply of the last round (none in round 1 without a caller), the
-`judged` that the caller gave as a `## judged` section in round 1 only (none when empty), and in `## change` the
+caller gave (none without a caller), the implementer's reply of the last round (none in round 1 without a caller), and in `## change` the
 path of the round's patch in the run directory, or in the `patches` folder that `ship` gives: `round-<n>.patch`, the
 full change from the start commit to `HEAD`. Every round reviews that full change. From round 2, the prompt also gets
 a `## findings` section, the ledger: the findings of the last FIX review. Every prompt gets a `## scope` section with
@@ -467,7 +468,8 @@ is empty. `workflows show <run-id> --json` gives the list of the run as `todos`.
 
 The command prints `run <run-id>`, the step `split`, then the step `part <n>/<total>: <subject>` on stderr before the
 steps of each part, and the step `all <n> part(s)`, with the step `judge` of the campaign judge under it, when every
-part shipped. After a rejected campaign judge, the steps of the thermoloop and of the second judge follow under it.
+part shipped. After a rejected campaign judge, the log of the implement, the steps of the thermoloop and the step of the second judge
+follow under it.
 `<total>` is the number of parts known when the part starts: the parts that ran before it, this part, and the parts of
 the split after it. The steps and log lines of the part's ship run are under the part step, indented by 2:
 
@@ -503,15 +505,19 @@ terminal and in Pi they move under the part step when it comes.
   [Branch name](#branch-name), with the `subject` of the last split. The campaign judge gives the status: `done` and
   exit 0 when it judges the change, and `rejected` and exit 1 when it rejects it. The commits and the branch stay in each
   case. A campaign judge that fails fails the run, and a resume judges the campaign again.
-- When the campaign judge rejects the change, the campaign runs the child run [`thermoloop`](#thermoloop) once on the same
-  change, with `start` at the start commit, the goal as `item`, `--rounds` and the run memory of the campaign. The
-  thermoloop gets as `judged` one line `- <finding>` for each finding of the first judge, then the line
-  `Divergence: <divergence>` when its divergence is there, not empty and not `none`, so its first review checks
-  them. Then it runs the child run `judge` again on the same change, also when the thermoloop is `blocked`, `stopped`
-  or `escalated`. The second judge gives the status, the score and the findings of the
-  report and the result, and the commit of the first line is the branch head after the thermoloop. The line
-  `  first judge <score>, thermoloop <status> after <n> round(s)` follows the first line, with the score of the first
-  judge and the status and rounds of the thermoloop. When the first judge judges the change, no thermoloop runs.
+- When the campaign judge rejects the change, the campaign runs the child run [`implement`](#implement) once, with the
+  goal as `plan` and `item`, the commit of `HEAD` as the start commit, round 1, no message, and the run memory of the
+  campaign. Its `findings` are one line `- <finding>` for each finding of the first judge, then the line
+  `Divergence: <divergence>` when its divergence is there, not empty and not `none`. When the implement is
+  `implemented`, the campaign runs the child run [`thermoloop`](#thermoloop) once on the whole change, with `start` at
+  the start commit of the campaign, the goal as `item`, `--rounds`, the run memory of the campaign and the reply of the
+  implement. Then it runs the child run `judge` again on the same change, also when the implement is `blocked` or the
+  thermoloop is `blocked`, `stopped` or `escalated`. The second judge gives the status, the score and the findings of
+  the report and the result, and the commit of the first line is the branch head after this second pass. The line
+  `  first judge <score>, implemented, thermoloop <status> after <n> round(s)` follows the first line, with the score
+  of the first judge and the status and rounds of the thermoloop, or `  first judge <score>, implement blocked, no
+  thermoloop` when the implement changed nothing. When the first judge judges the change, no implement and no
+  thermoloop run.
 
 - A part whose ship is `shipped` ships.
 - When a part's ship ends with any other status, such as `blocked`, `stopped` or `escalated`, the part fails. The run writes the change of the part, from
@@ -547,7 +553,7 @@ where `score` and `findings` are those of the last campaign judge, as in a ship 
 last campaign judge rejected the change, or `{ "status": "stopped", "items", "rundown", "change" }`. The
 `result` of each shipped part, and of the failed part in a stopped result, is its `ship` result with no judge fields, and
 its child run ID as `runId`. `head` is the commit of the last part, or the branch head
-after the thermoloop when one ran, and `change` has the main
+after the second pass when the first campaign judge rejected the change, and `change` has the main
 checkout and the branch that the worktree ends on, as [Branch name](#branch-name) gives it.
 
 ## Land
@@ -2116,7 +2122,7 @@ store and calls no model.
   alone. `workflows outline judge` prints `judge  judge`, and `workflows outline` prints for the package scripts:
 
   ```text
-  campaign    split ─ each part: ship ─ judge ─ if rejected: thermoloop ─ judge again
+  campaign    split ─ each part: ship ─ judge ─ if rejected: implement ─ if implemented: thermoloop ─ judge again
   fix         fix ─ judge
   implement   implement
   judge       judge

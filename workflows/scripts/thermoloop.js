@@ -8,8 +8,8 @@
 // gives `start`, the commit that its change starts from, with `item`, and may give `plan` and `reply`, the plan and
 // the report of the implement before, `memory`, the `ref` of a run memory to go on with, and `patches`, the folder of
 // the round patches. Without `memory`, the run opens its own memory. `ship.js` runs it after
-// `rpi.js`, and `campaign.js` after a rejected campaign judge, with `start`, `item`, `rounds`, `memory` and `judged`,
-// the findings of that judge, which only the first review gets.
+// `rpi.js`, and `campaign.js` after the implement of the findings of a rejected campaign judge, with `start`, `item`,
+// `rounds`, `memory` and `reply`. The loop starts with a review and fixes only what its own reviews find.
 // `--repo <path>` runs it in the checkout of that local repository, as from its directory, and commits there.
 // Every Git step is safe to repeat: a resume runs a step again when its result was not saved.
 export const meta = {
@@ -19,7 +19,6 @@ export const meta = {
 		item: { type: "text", label: "work item" },
 		base: { type: "string", default: "main" },
 		rounds: { type: "number", default: 3 },
-		judged: { type: "text", label: "findings of a judge" },
 	},
 	repo: true,
 	exit: { approved: 0, blocked: 1, stopped: 1, escalated: 1 },
@@ -87,10 +86,9 @@ const NOTES =
 
 const notes = await memory(args.memory)
 
-// The plan of the change, the same in every round, the findings of a judge, which only the first review gets, the
-// findings of the last FIX review, the ledger of the next review, and the implementer's reply of the last round.
+// The plan of the change, the same in every round, the findings of the last FIX review, the ledger of the next review,
+// and the implementer's reply of the last round.
 const plan = args.plan ?? ""
-const judged = args.judged ?? ""
 let findings = ""
 let reply = args.reply ?? ""
 
@@ -106,7 +104,7 @@ for (let round = 1; ; round++) {
 	phase(`round ${round}/${rounds}: review`)
 	const change = await writePatch(`${patches}/round-${round}.patch`, start)
 	const reviewer = notes.session("reviewer")
-	const review = await prompts.review({ item, plan, judged: round === 1 ? judged : "", change, findings, reply, scope: scope(round) })
+	const review = await prompts.review({ item, plan, change, findings, reply, scope: scope(round) })
 	const verdict = await reviewer.ask(`${review}\n\n${VERDICT}`, { schema: VERDICTS })
 	log(verdict)
 

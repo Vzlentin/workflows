@@ -24,7 +24,7 @@ and judge. A run costs minutes and model calls.
 | one change, from an idea, an issue or a file, on a new branch | `ship` | `item` |
 | a larger goal as a series of commits on one branch | `campaign` | `goal` |
 | one change implemented in one commit, with no review loop | `rpi` | `item` |
-| a review of a change that exists, with fixes in rounds | `thermoloop` | `change`, optional `item` |
+| a review of a change that exists, then fixes of what that review finds, in rounds | `thermoloop` | `change`, optional `item` |
 | a score of a change that exists, with no edit | `judge` | `change`, optional `item` |
 | a change (a branch, a PR number or the ID of an ended run) on `main`, after its CI passed | `land` | `change` |
 
@@ -74,7 +74,9 @@ Each arg becomes a flag of `workflows <name>`. Give only the args that the user 
   `A..B` for a range, a branch name such as `change.branch` of a result, or a ref such as `HEAD~1`. A branch runs in
   the worktree that has it checked out, the current one included, else in a worktree of its own. Without `item`, the intent is the pull request, or else the
   commit messages of the change.
-- thermoloop commits its fixes on the branch of the change. When the user asks for a review only, use judge.
+- thermoloop starts with a review, and fixes only what its own reviews find. It commits its fixes on the branch of the
+  change. Known findings, for example from a judge, go to a change step first (such as a subagent), then thermoloop
+  reviews the result. When the user asks for a review only, use judge.
 - `background: true` starts the run and returns at once with `state: "running"` and `follow: "started"`. With
   `posts: true`, the outcome comes later as a message of the harness host in this conversation. Use it for a campaign, or when the user wants to go on with other work. Without it,
   the call waits until the run ends. When you read the end of your run with `resume`, `wait`, `show` or `stop`, its
@@ -120,8 +122,8 @@ branch of the change. `result.code` is the exit code of the run, from the `meta.
 | ship | `stopped` | The review rounds ended without SHIP. Give the worktree (the path at the end of the first report line), the round patches in the run directory, `value.handoff`, the handoff that the last round followed, and `value.findings`, the findings of the last review. |
 | ship | `escalated` | The reviewer answered ESCALATE: a finding needs a decision of a person, or a change outside the work item. Give the worktree, `value.reason` (also the second report line), and `value.findings`, the findings of that review. Ask the user for the decision. |
 | ship, rpi, thermoloop | `blocked` | A round changed nothing. Give the worktree (for ship, the path at the end of the first report line) and `value.reply`, the implementer's reason. |
-| campaign | `done` | The branch, one line for each part with its commit and subject, and the score and findings of the last campaign judge (`result.score` and `value.findings`). After a first rejected campaign judge, the second report line gives that score and the thermoloop status and rounds. |
-| campaign | `rejected` | The campaign judge rejected the change again after the thermoloop on the whole change. The commits and the branch stay. Give the same lines as for `done`. |
+| campaign | `done` | The branch, one line for each part with its commit and subject, and the score and findings of the last campaign judge (`result.score` and `value.findings`). After a first rejected campaign judge, the second report line gives that score, the status of the implement of its findings, and the thermoloop status and rounds (no thermoloop when the implement was blocked). |
+| campaign | `rejected` | The campaign judge rejected the change again after the implement of its findings and the thermoloop on the whole change. The commits and the branch stay. Give the same lines as for `done`. |
 | campaign | `stopped` | The user stopped the campaign at a part. Give the rundown when the result has one. |
 | campaign | `waiting` | A part failed, and the campaign asks how to continue. See below. |
 | rpi | `implemented` | The commit `value.head` and the branch. |
