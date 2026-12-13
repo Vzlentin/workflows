@@ -671,3 +671,207 @@ describe("the germline tripwire of workflows thermoloop", () => {
 		expect(run.model.calls.map((call) => call.kind)).toEqual(["review"]);
 	});
 });
+
+const RACE_OPEN = "refuses the end of an open parley when a round adds an open ask after its asks drop";
+const RACE_TWO = "refuses the second of two ends of the same contract when the first ends it after its read";
+
+/** A test file with the imports `imports` and the `it` calls of `names`. */
+function suite(imports: readonly string[], names: readonly string[]): string {
+	const lines = imports.map((spec) => `import { thing } from "${spec}";`);
+	const cases = names.map((name) => `\tit("${name}", async () => {\n\t\texpect(thing).toBeDefined();\n\t});`);
+
+	return `${lines.join("\n")}\nimport { describe, expect, it } from "vite-plus/test";\n\ndescribe("suite", () => {\n${cases.join("\n\n")}\n});\n`;
+}
+
+/** The `## findings` section of a review prompt, up to the next section. */
+function findingsOf(prompt: string): string | undefined {
+	return /## findings\n([\s\S]*?)\n\n## /.exec(prompt)?.[1];
+}
+
+const CHECK_F0 =
+	"The findings start with F0 findings: tests that the change deletes while their target file still exists. Check each F0: confirm that the tested behavior is gone by design, or report a finding to restore the test.";
+
+describe("the deleted-test check of workflows thermoloop", () => {
+	it("gives the round 1 review an F0 for each deleted race test of the planted P2 change, with no model call", async () => {
+		const parleys = "../src/projects/parleys.ts";
+		const kept = "ends an open parley atomically";
+		await planted(
+			"p2",
+			{
+				write: {
+					"src/projects/parleys.ts": "export const thing = 2;\n",
+					"test/parley.test.ts": suite([parleys], [kept]),
+				},
+			},
+			{
+				"src/projects/parleys.ts": "export const thing = 1;\n",
+				"test/parley.test.ts": suite([parleys], [kept, RACE_OPEN, RACE_TWO]),
+			},
+		);
+
+		const run = await workflows(["thermoloop", "--item", ITEM], { cwd: repo, script: { verdicts: ["SHIP"] } });
+
+		expect(run.code).toBe(0);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["review"]);
+		const prompt = run.model.find("review")?.prompt ?? "";
+		expect(findingsOf(prompt)).toBe(
+			[
+				`F0: deleted test "${RACE_OPEN}" in test/parley.test.ts; target src/projects/parleys.ts still exists.`,
+				`F0: deleted test "${RACE_TWO}" in test/parley.test.ts; target src/projects/parleys.ts still exists.`,
+			].join("\n"),
+		);
+		expect(prompt).toContain(`Number the findings F1..Fn. ${CHECK_F0}\n\nWhen you are done`);
+	});
+
+	it("gives no F0 for a test deleted with its target file", async () => {
+		await planted(
+			"gone",
+			{ write: { "test/foo.test.ts": suite(["./support.ts", "../src/foo.ts"], ["keeps"]) }, remove: ["src/foo.ts"] },
+			{
+				"src/foo.ts": "export const thing = 1;\n",
+				"test/support.ts": "export const thing = 1;\n",
+				"test/foo.test.ts": suite(["./support.ts", "../src/foo.ts"], ["keeps", "drops"]),
+			},
+		);
+
+		const run = await workflows(["thermoloop", "--item", ITEM], { cwd: repo, script: { verdicts: ["SHIP"] } });
+
+		expect(run.code).toBe(0);
+		const prompt = run.model.find("review")?.prompt ?? "";
+		expect(prompt).not.toContain("F0");
+		expect(findingsOf(prompt)).toBeUndefined();
+	});
+
+	it("gives an F0 for each test of a deleted test file whose target file still exists", async () => {
+		const file =
+			'import { double } from "../src/bar.js";\nimport { expect, it, test } from "vite-plus/test";\n\n' +
+			'it.each([1, 2])("doubles %i", (n) => {\n\texpect(double(n)).toBe(n * 2);\n});\n\n' +
+			'test("doubles zero", () => {\n\texpect(/0/.test(String(double(0)))).toBe(true);\n});\n';
+
+		await planted(
+			"whole",
+			{ remove: ["test/bar.test.ts"] },
+			{ "src/bar.ts": "export const double = (n: number) => n * 2;\n", "test/bar.test.ts": file },
+		);
+
+		const run = await workflows(["thermoloop", "--item", ITEM], { cwd: repo, script: { verdicts: ["SHIP"] } });
+
+		expect(run.code).toBe(0);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["review"]);
+		expect(findingsOf(run.model.find("review")?.prompt ?? "")).toBe(
+			[
+				'F0: deleted test "doubles %i" in test/bar.test.ts; target src/bar.ts still exists.',
+				'F0: deleted test "doubles zero" in test/bar.test.ts; target src/bar.ts still exists.',
+			].join("\n"),
+		);
+	});
+
+	it("reads the tests and imports of a deleted test file past type arguments, comments and regexes in templates", async () => {
+		const file =
+			'import {\n\t// don\'t remove: the tests need it\n\tutil,\n} from "../src/lib/util.js";\n' +
+			'import { describe, expect, it, test } from "vite-plus/test";\n\n' +
+			'describe("label", () => {\n' +
+			'\tconst label = (n: number) => `n ${n} is ${/"/.test(String(n)) ? "quoted" : "plain"}`;\n\n' +
+			'\tit("labels one", () => {\n\t\texpect(label(1)).toBe("n 1 is plain");\n\t});\n});\n\n' +
+			'it.each<number>([1, 2])("labels %i", (n) => {\n\texpect(util(n)).toBe(String(n));\n});\n\n' +
+			'test("labels zero", () => {\n\texpect(label(0)).toBe("n 0 is plain");\n});\n';
+
+		await planted(
+			"parse",
+			{ remove: ["test/parse.test.ts"] },
+			{ "src/lib/util.ts": "export const util = String;\n", "test/parse.test.ts": file },
+		);
+
+		const run = await workflows(["thermoloop", "--item", ITEM], { cwd: repo, script: { verdicts: ["SHIP"] } });
+
+		expect(run.code).toBe(0);
+		expect(findingsOf(run.model.find("review")?.prompt ?? "")).toBe(
+			[
+				'F0: deleted test "labels one" in test/parse.test.ts; target src/lib/util.ts still exists.',
+				'F0: deleted test "labels %i" in test/parse.test.ts; target src/lib/util.ts still exists.',
+				'F0: deleted test "labels zero" in test/parse.test.ts; target src/lib/util.ts still exists.',
+			].join("\n"),
+		);
+	});
+
+	it("takes no import in a template string as a target of a deleted test", async () => {
+		const file =
+			'import { gen } from "../src/gen.ts";\nimport { expect, it } from "vite-plus/test";\n\n' +
+			'const fixture = `\nimport { other } from "../src/other.ts";\n`;\n\n' +
+			'it("generates", () => {\n\texpect(gen(fixture)).toBe(fixture);\n});\n';
+
+		await planted(
+			"fixture",
+			{ remove: ["test/gen.test.ts", "src/gen.ts"] },
+			{
+				"src/gen.ts": "export const gen = String;\n",
+				"src/other.ts": "export const other = 1;\n",
+				"test/gen.test.ts": file,
+			},
+		);
+
+		const run = await workflows(["thermoloop", "--item", ITEM], { cwd: repo, script: { verdicts: ["SHIP"] } });
+
+		expect(run.code).toBe(0);
+		expect(run.model.find("review")?.prompt).not.toContain("F0");
+	});
+
+	it("checks the deleted tests again in round 2, before the findings ledger", async () => {
+		const before = suite(["../src/foo.ts"], ["keeps", "drops"]);
+		const base = { "src/foo.ts": "export const thing = 1;\n", "test/foo.test.ts": before };
+		const f0 = 'F0: deleted test "drops" in test/foo.test.ts; target src/foo.ts still exists.';
+
+		const cases: readonly [string, string, string][] = [
+			["restored", "test/foo.test.ts", before],
+			["kept-deleted", "README.md", THANKED],
+		];
+
+		for (const [name, editPath, edit] of cases) {
+			await planted(name, { write: { "test/foo.test.ts": suite(["../src/foo.ts"], ["keeps"]) } }, base);
+
+			const run = await workflows(["thermoloop", "--item", ITEM], {
+				cwd: repo,
+				script: { edits: [edit], editPath, verdicts: ["FIX", "SHIP"] },
+			});
+
+			expect([name, run.code]).toEqual([name, 0]);
+			expect(run.model.calls.map((call) => call.kind)).toEqual(["review", "findings", "implement", "review"]);
+			expect(findingsOf(run.model.find("review")?.prompt ?? "")).toBe(f0);
+			const second = run.model.find("review", 1)?.prompt ?? "";
+			const ledger = findingsOf(second) ?? "";
+			expect(ledger).toMatch(/(?:^|\n)Findings 1: /);
+
+			if (name === "restored") {
+				expect(second).not.toContain("F0");
+				expect(ledger.startsWith("Findings 1: ")).toBe(true);
+			} else {
+				expect(ledger.startsWith(`${f0}\n\nFindings 1: `)).toBe(true);
+				expect(second).toContain(`no fix round settles a contested rebuttal. ${CHECK_F0}\n\nWhen you are done`);
+			}
+		}
+	});
+
+	it("gives no F0 for a change that edits and adds tests without deleting one", async () => {
+		await planted(
+			"added",
+			{
+				write: {
+					"src/foo.ts": "export const thing = 2;\n",
+					"test/foo.test.ts": suite(["../src/foo.ts"], ["keeps", "adds"]).replace("toBeDefined", "toBe(2)"),
+				},
+			},
+			{ "src/foo.ts": "export const thing = 1;\n", "test/foo.test.ts": suite(["../src/foo.ts"], ["keeps"]) },
+		);
+
+		const run = await workflows(["thermoloop", "--item", ITEM], { cwd: repo, script: { verdicts: ["SHIP"] } });
+
+		expect(run.code).toBe(0);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["review"]);
+		const patch = join(root, "state", "workflows", "runs", run.id ?? "", "round-1.patch");
+		expect(run.model.find("review")?.prompt).toMatch(
+			new RegExp(
+				`## item\\n${ITEM}\\n\\n## change\\n${patch}\\n\\n## scope\\nCheck the change in this order[^\\n]*Number the findings F1\\.\\.Fn\\.\\n\\nWhen you are done`,
+			),
+		);
+	});
+});

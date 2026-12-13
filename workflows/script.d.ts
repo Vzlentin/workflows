@@ -380,6 +380,19 @@ declare function writePatch(path: string, from: string): Promise<string>;
 declare function changedPaths(from: string): Promise<string[]>;
 
 /**
+ * The test cases (`it(...)` and `test(...)`, with modifiers such as `.each`) that the change from `from` to `HEAD`
+ * removes while a target file of their test file still exists at `HEAD`. `paths` are the changed paths, default
+ * `changedPaths(from)`. The targets of a test file are the files that it imports with a relative path at `from` or
+ * `HEAD`, else the files of its stem, without test files. `targets` are those at `HEAD`, the changed ones first, and
+ * empty when the test file has no target. A test whose targets are all deleted is left out. It only reads, and with no
+ * changed test file it runs no Git command.
+ */
+declare function deletedTests(
+	from: string,
+	paths?: readonly string[],
+): Promise<{ file: string; name: string; targets: string[] }[]>;
+
+/**
  * The worktrees of the repository of `dir`, default the directory of `sh`, from `git worktree list --porcelain`, the
  * main checkout first. `branch` is the full ref (`refs/heads/<name>`), or undefined when the worktree is detached or
  * bare. `prunable` says that the directory of the worktree is gone.

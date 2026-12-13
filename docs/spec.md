@@ -391,6 +391,22 @@ line `<path> matches the selector <pattern>, and the work item does not allow it
 edits a selector path so ends before the review of the next round. `ship` and `campaign` handle this result as any
 other `escalated` result. The rules of the tripwire are in `thermoloop.js`, not in a template.
 
+After the tripwire, the deleted-test check runs before the review of each round, with no model call. It uses
+`deletedTests` on the changed paths of the tripwire: it finds each test case, `it(...)` or `test(...)` with modifiers
+such as `.each`, `.each<T>`, `.skipIf` or `.todo`, that the test files at the start commit have and the test files at
+`HEAD` do not have, also in a deleted test file. It reads the test calls and the imports from the tokens of the file, so
+the text of comments, strings, templates and regular expressions does not count. A test file is a JS or TS file `*.test.<ext>`, `*.spec.<ext>` or under a
+`__tests__` folder. The targets of a test file are the files that it imports with a relative path at the start commit
+or at `HEAD`, without test files and the files under `test/`, `tests/`, `__tests__/`, `fixtures/` and `__fixtures__/`,
+else the files of its stem. A deleted test whose targets are all deleted at `HEAD` gets no finding. Each other deleted
+test gets one line `F0: deleted test "<name>" in <file>; target <path> still exists.` (`targets <paths> still exist`
+for more than one, the changed ones first, and no target clause for a test file with no target). The `F0` lines open
+the `## findings` section, in round 1 too, before the ledger from round 2, and the `## scope` of the round ends with
+the rule to check each `F0`: the reviewer confirms that the tested behavior is gone by design, or reports a finding to
+restore the test. A fix round that restores a test removes its `F0` from the next review. A change that deletes no such
+test gets no `F0` line and no rule, so its prompt does not change. The rules of the check are in `thermoloop.js`, not in
+a template, and the result of a run does not keep the `F0` lines.
+
 The review prompt asks for the `path:line` of each finding with the
 text of that line quoted exactly, and says that cosmetic notes alone are not findings. The review turn ends with SHIP,
 FIX or ESCALATE through `respond`: SHIP when the review has no finding, FIX when it has one or more, ESCALATE when a
@@ -1158,6 +1174,7 @@ the run started with. A script's own declaration of the same name takes their pl
 | `await judgeCommit(item, start, committed)` | Runs the child run `judge` with `item` and `start`, and returns `head` and `subject` of `committed`, the result of `commitChange`, with the judge fields `status`, `score`, `answers`, `findings` and `divergence`. A failed judge fails the caller |
 | `await writePatch(path, from)` | Writes `git diff --binary` from `from` to `HEAD` to the file `path`, and returns `path` |
 | `await changedPaths(from)` | The paths that change from `from` to `HEAD`, from `git diff --no-renames --name-only -z`: added, modified and deleted paths, and both the old and the new path of a rename. It only reads, so a repeat is safe |
+| `await deletedTests(from, paths)` | The test cases that the change from `from` to `HEAD` removes while a target file of their test file still exists at `HEAD`, as `{ file, name, targets }`, with the rules of the deleted-test check of [Thermoloop](#thermoloop). `paths` are the changed paths, default `changedPaths(from)`. It reads the test files with `git show` and the tracked files with `git ls-tree`. It only reads, so a repeat is safe, and with no changed test file it runs no Git command |
 | `await prOf(ref, fields, { settle })` | The pull request of `ref` with the JSON `fields`, from `gh pr view`. It fails when `gh` fails, or with `settle` returns `{ error }`, as `sh` does |
 | `prBranch(pr)` | The local branch of the pull request `pr`: `pr/<number>` when `isCrossRepository` is true, else `headRefName`. `thermoloop`, `judge` and `land` use this name |
 | `await isBranch(name, dir)` | True when `name` is a local branch of the repository of `dir`, default the current directory |

@@ -10,7 +10,9 @@
 // the round patches. Without `memory`, the run opens its own memory. `ship.js` runs it after
 // `rpi.js`, and `campaign.js` after the implement of the findings of a rejected campaign judge, with `start`, `item`,
 // `rounds`, `memory` and `reply`. The loop starts with a review and fixes only what its own reviews find.
-// Before each review, the germline tripwire escalates a change to a selector path that the work item does not allow.
+// Before each review, the germline tripwire escalates a change to a selector path that the work item does not allow,
+// then the deleted-test check gives the reviewer an F0 finding for each test that the change deletes while its target
+// file still exists.
 // `--repo <path>` runs it in the checkout of that local repository, as from its directory, and commits there.
 // Every Git step is safe to repeat: a resume runs a step again when its result was not saved.
 export const meta = {
@@ -57,10 +59,15 @@ const VERDICT =
 	"if a finding needs a decision of a person that the work item and the plan do not give, or a change outside the " +
 	"work item. A cosmetic note alone is not a finding: do not answer FIX for it."
 
+// The rule of the F0 findings of the deleted-test check, in the scope of a round that has one or more.
+const CHECK_F0 =
+	"The findings start with F0 findings: tests that the change deletes while their target file still exists. Check " +
+	"each F0: confirm that the tested behavior is gone by design, or report a finding to restore the test."
+
 // Round 1 sets the findings ledger. From round 2, structural taste is closed: a finding is an open item of the ledger,
 // a bug, or a missing requirement, and a contested rebuttal goes to a person, so the rounds end.
-const scope = (round) =>
-	round === 1
+const scope = (round, checked) =>
+	(round === 1
 		? "Check the change in this order, before the order of the Output section: (1) completeness against the work " +
 			"item and the intent, (2) correctness: bugs, and test proof that can fail when the behavior breaks, not a " +
 			"tautological test, (3) structural simplification by the Standards. Number the findings F1..Fn."
@@ -70,7 +77,20 @@ const scope = (round) =>
 			"regression anywhere in the change, with its file:line evidence or a failing repro or test, or (c) a " +
 			"requirement of the work item that is not built. An Fi that is not resolved keeps its number, and a new " +
 			"finding takes the next number. When the reply rebuts a finding with file:line or test evidence and you still " +
-			"disagree, answer ESCALATE at once, not FIX: no fix round settles a contested rebuttal."
+			"disagree, answer ESCALATE at once, not FIX: no fix round settles a contested rebuttal.") +
+	(checked ? ` ${CHECK_F0}` : "")
+
+// One F0 finding of the deleted-test check.
+const f0Of = ({ file, name, targets }) => {
+	const target =
+		targets.length === 0
+			? ""
+			: targets.length === 1
+				? `; target ${targets[0]} still exists`
+				: `; targets ${targets.join(", ")} still exist`
+
+	return `F0: deleted test "${name}" in ${file}${target}.`
+}
 
 const EVERY_FINDING = "Give every finding of your review, each with its fix. The next round fixes all of them."
 
@@ -157,7 +177,8 @@ const end = async (status, rounds, fields, report) =>
 // Each round reviews the change, and on FIX the reviewer's findings are implemented, with the plan, as the next round.
 for (let round = 1; ; round++) {
 	phase(`round ${round}/${rounds}: review`)
-	const tripped = trippedOf(await changedPaths(start), item ?? "")
+	const paths = await changedPaths(start)
+	const tripped = trippedOf(paths, item ?? "")
 
 	if (tripped.length > 0) {
 		log("ESCALATE")
@@ -173,9 +194,11 @@ for (let round = 1; ; round++) {
 		return end("escalated", round, { handoff: handoff(), findings: found, reason }, report)
 	}
 
+	const f0 = (await deletedTests(start, paths)).map(f0Of).join("\n")
+	const ledger = [f0, findings].filter((part) => part !== "").join("\n\n")
 	const change = await writePatch(`${patches}/round-${round}.patch`, start)
 	const reviewer = notes.session("reviewer")
-	const review = await prompts.review({ item, plan, change, findings, reply, scope: scope(round) })
+	const review = await prompts.review({ item, plan, change, findings: ledger, reply, scope: scope(round, f0 !== "") })
 	const verdict = await reviewer.ask(`${review}\n\n${VERDICT}`, { schema: VERDICTS })
 	log(verdict)
 
