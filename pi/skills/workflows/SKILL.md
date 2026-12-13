@@ -32,7 +32,10 @@ This skill does not cover `implement` or workflow scripts.
 
 ## Write the work item or the goal
 
-`item` and `goal` take a `.md` file or the text itself. Use the first kind that matches:
+For work on a board item, start the run with `serves: "item:<id>"` and give no `item` or `goal`. Do not write a goal
+file: the run reads the signed contracts of the parleys that shape the item, then the item text, from the host.
+
+For other work, `item` and `goal` take a `.md` file or the text itself. Use the first kind that matches:
 
 1. **A Markdown file**: a path to a `.md` file that exists. Give its absolute path as it is.
 2. **A GitHub issue**: `#N`, `N` or an issue URL. Read it with `gh issue view <input> --json number,title,body`.
@@ -58,7 +61,8 @@ Each arg becomes a flag of `workflows <name>`. Give only the args that the user 
 ```
 
 - `serves`: a label of the run, `item:<id>` or `parley:<slug>`, that the host checks. When the user names an item or a
-  parley for the work, give its label; else leave it out. The run does not start when the host refuses the label,
+  parley for the work, give its label; else leave it out. With `item:<id>` and no `item` or `goal`, the run takes the
+  item's contracts and text as its input. The run does not start when the host refuses the label,
   such as an item that is done or dropped, or a parley that ended. `land` of a run ID reports the commit for the run,
   and the host closes the item of its label.
 - `repo`: without it, the run uses the Git repository of the current directory. A local path uses that repository.

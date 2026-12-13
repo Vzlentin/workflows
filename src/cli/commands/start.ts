@@ -3,6 +3,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Client } from "@vzlentin/harness/client";
 import { resolveHost } from "@vzlentin/harness/hosts";
+import { servedItemId } from "../../launch/args.ts";
 import {
 	callerOf,
 	drivenInput,
@@ -14,10 +15,11 @@ import {
 	writeHost,
 } from "../../launch/input.ts";
 import { taskKey } from "../../run/past.ts";
+import { PLACEMENT_OPTIONS } from "../../workflow/meta.ts";
 import type { Background } from "../follow.ts";
 import { connectTo, Refused, runsDirectory, startTask } from "../host.ts";
 import type { Terminal } from "../main.ts";
-import { itemRepository, servedItem } from "../repository.ts";
+import { itemReader, itemRepository, servedText } from "../repository.ts";
 import { followAnswering } from "./resume.ts";
 
 export async function start(
@@ -26,7 +28,7 @@ export async function start(
 	json: boolean,
 	background: boolean,
 ): Promise<number> {
-	const parsed = await parse(args, terminal);
+	const { args: parsed, deferred } = await parse(args, terminal);
 	const id = newRunId();
 	const directory = join(runsDirectory(), id);
 	const host = resolveHost(process.env, terminal.cwd);
@@ -41,17 +43,30 @@ export async function start(
 	let sent = false;
 
 	try {
-		const item = servedItem(parsed.labels, parsed.meta.placement);
+		const item = servedItemId(parsed.labels);
 		let repo = parsed.repo;
+		let given = parsed.args;
 
-		if (item !== undefined) {
-			// A run that serves an item lands in the repository of the item, which the host gives before anything is prepared.
+		// A script with no `--repo` looks up no repository, and a script whose text args are given reads no text.
+		const placed = PLACEMENT_OPTIONS[parsed.meta.placement].includes("repo");
+
+		if (item !== undefined && (placed || deferred !== undefined)) {
+			// A run that serves an item lands in the repository of the item, and takes its blank goal or item from the item.
+			// The host gives both before anything is prepared, and the saved input keeps the text for a resume.
 			terminal.following(true);
 			client = await connectTo(terminal, host, true);
-			repo = await itemRepository(client, item, parsed.repo, terminal.cwd);
+			const read = itemReader(client, item);
+
+			if (placed) repo = await itemRepository(client, read, item, parsed.repo, terminal.cwd);
+
+			if (deferred !== undefined) {
+				const text = await servedText(client, read, item, deferred);
+
+				if (text !== undefined) given = { ...given, [deferred.arg]: text };
+			}
 		}
 
-		const prepared = await prepare({ ...parsed, repo }, { id, directory, cwd: terminal.cwd });
+		const prepared = await prepare({ ...parsed, args: given, repo }, { id, directory, cwd: terminal.cwd });
 		// The `workflow` tool of a conversation of the host drives the run, so the run's sessions go under it.
 		// A run started in the background delivers its outcome to its caller when it ends.
 		input = drivenInput(prepared, caller, background);

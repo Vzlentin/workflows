@@ -59,6 +59,8 @@ The work item comes from one argument or from stdin:
 - Any other argument is the work item text, such as `"fix the login bug"` or `"edit plan.md"`. A path that contains
   whitespace is text: to use the file, give its content on stdin.
 - Without an argument, the work item is read from stdin. Stdin is always text.
+- With `--serves item:<id>`, no argument and a missing or blank stdin, the work item is the input of the served item
+  (see [Serves](#serves)).
 
 A work item without a non-empty line fails before the run starts. `--base` defaults to `main` and `--rounds`
 defaults to 3. `--branch <name>` gives the name of the run's branch: see
@@ -429,7 +431,7 @@ workflows campaign goal.md
 workflows campaign --repo calibre --base develop --rounds 2 "Make the docs complete"
 ```
 
-The goal comes from one argument or from stdin, as the work item of `ship` does, and `--repo`, `--base`, `--rounds`
+The goal comes from one argument or from stdin, or from the served item, as the work item of `ship` does, and `--repo`, `--base`, `--rounds`
 and `--prompts` work as for `ship`. `--rounds` applies to each part. Errors name the goal, such as `the goal is empty`.
 
 In the step `split`, a planner session splits the goal into parts with the `split` prompt, and answers through
@@ -735,6 +737,9 @@ export const meta = {
     [Ship](#ship). Errors name the `label`, such as `missing work item` or `the work item is empty`. A `text`
     argument that is not `required` and has no `default` and no value is not in `args` when stdin is missing or
     blank, as the empty stdin that the `workflow` tool pipes.
+  - With `--serves item:<id>`, the first `text` argument named `goal` or `item` with no value and no `default` takes
+    a missing or blank stdin as no value, also when it is `required`, and gets the input of the served item at the
+    start (see [Serves](#serves)). A value, a file or a non-blank stdin wins over the item.
   - At most one argument is `positional`. It also works as `--<name>`; giving it both ways is bad usage. Two
     positional values fail with `give the <label> as one argument`.
   - A `required` argument without a value fails with `missing <label>`. `label` defaults to the argument name.
@@ -1204,7 +1209,8 @@ call of a session that moves to it after a resume, with harness's error, such as
 Before the run starts, it saves the script, every `scripts/*.js` of the package and the project, the lib, the instructions
 of every prompt, the instructions of every `<name>.after.md` apart from them, the merged agents table, the run layer of `--agents` apart from it (`agents`, `{}` without the
 option), `labels` of `--serves` (`[]` without the option), `item`, the absolute path of the work item file that
-the positional argument names (none for inline text, for stdin and in a child run), the args, the project folder of the
+the positional argument names (none for inline text, for stdin and in a child run), the args, with the input text that
+a served item gives, the project folder of the
 start (none in a child run) and the directory of the run: the current directory, or the repository of `--repo` with
 `repo: true`. Resume and `run()` use these saved
 inputs, so a later edit of a script or prompt, in the package or `.workflows/`, changes only new runs. The shared
@@ -1299,7 +1305,33 @@ with `--repo <path>` of that repository. These cases refuse the start, and a new
 - A `--repo` whose path, relative to the current directory, is not that repository: `--repo <value> is not <path>,
   the repository <name> of item <id>`, exit 2. An `owner/name` value never matches.
 
-A script that runs here, such as `land`, and a child run do not look up the item. A resume uses the saved input.
+A script that runs here, such as `land`, and a child run do not look up the repository of the item. A resume uses the
+saved input.
+
+A root run that serves `item:<id>` reads its input text from the item when its script has a `text` argument named
+`goal` or `item` that the command line and stdin do not give (see [Meta](#meta)). This works for any placement, so
+`fix` reads it too; a script with no such argument, such as `land`, does not read the item text. Before it prepares
+the run, the command reads the item with `{ "type": "item", "action": "read", "id": <id> }` on the connection of the
+start, once also when it looks up the repository. Of the reply it uses `text` and `edges`, each `{ from, kind, to }`;
+both are optional. Each edge with the kind `shapes`, to `item:<id>` and from `parley:<slug>` names a shaping parley,
+in edge order and once per slug. For each one, the command sends `{ "type": "parley", "action": "show", "slug":
+<slug> }`, which gives `{ "parley": { "status" }, "text" }`. The text of each parley with the status `contract` is a
+part, word for word: workflows does not format a parley. The other statuses, such as `open` and `dropped`, add
+nothing. Then the `text` of the item is the last part when it is not blank. One part is the input as it is. Two or more
+parts lose their trailing newlines and are joined by a blank line, with one newline at the end.
+
+The input goes into the args before the run is prepared, so the saved input keeps it, and a resume uses that text and
+does not read the host again. These cases refuse the start, exit 1, and a new run has no run directory:
+
+- A shaping parley whose `parley show` fails, such as an unknown slug or a host with no entry that serves `parley`:
+  `item <id>: parley <slug> shapes it, and parley show failed: <error of the host>`.
+- A `required` argument and no part: `item <id> has no contract and no text`, or `item <id> has no signed contract
+  (open parley: <slug>, ...) and no text` when open parleys shape the item.
+- A `required` argument and no entry that serves `item`: `item <id>: no entry of the host serves item, so give the
+  <label>`.
+
+An argument that is not `required`, such as the `item` of `judge` and `thermoloop`, stays out of the args in the last
+two cases, so the script keeps its own fallback, such as the PR or the commit messages.
 
 ### Input
 

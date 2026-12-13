@@ -14,7 +14,7 @@ import { editBundle, loadBundle, projectFolder, readAgents, type RunBundle } fro
 import { findScript, type Io, problem, UsageError, usageOf } from "../workflow/find.ts";
 import { type Meta, OBJECT, readMeta } from "../workflow/meta.ts";
 import { mergeRoles, type Roles } from "../workflow/roles.ts";
-import { checkArgs, parseValues, runArgs } from "./args.ts";
+import { checkArgs, type DeferredText, parseValues, runArgs } from "./args.ts";
 import { checkoutWorktree, prepareWorktree, repositoryAt, type Worktree } from "./worktree.ts";
 
 /** A run ID, `<UTC timestamp>-<8 hex>`, so a sort by name is a sort by start time. */
@@ -223,12 +223,18 @@ export async function readHost(runDir: string): Promise<string> {
 export const USAGE =
 	"workflows <workflow | file.js | -> [<text>] [--<arg> <value>]... [--serves <label>, such as item:<id>, which gives the --repo]";
 
-/** The checked arguments of `workflows <wf> ...`; throws `UsageError` or `Error` before a run directory exists. */
-export async function parse([word = "", ...argv]: readonly string[], io: Io): Promise<Args> {
+/**
+ * The checked arguments of `workflows <wf> ...`; throws `UsageError` or `Error` before a run directory exists.
+ * `deferred` is the text arg that the start fills from the served item, and is not part of the arguments.
+ */
+export async function parse(
+	[word = "", ...argv]: readonly string[],
+	io: Io,
+): Promise<{ readonly args: Args; readonly deferred: DeferredText | undefined }> {
 	const found = await findScript(word, io);
 	const meta = await readMeta(found.source, found.name);
 	const values = await parseValues(meta, argv, io, usageOf(found.name, meta));
-	const { args, prompts, agents, labels, item, repo, base, branch } = values;
+	const { args, prompts, agents, labels, item, deferred, repo, base, branch } = values;
 	const bundle = prompts === undefined ? found.bundle : await loadBundle(io.cwd, resolve(io.cwd, prompts));
 	const failed = problem(found.source, found.name, bundle);
 
@@ -239,7 +245,7 @@ export async function parse([word = "", ...argv]: readonly string[], io: Io): Pr
 	const tables = await projectFolder(io.cwd);
 	const parsed = { name: found.name, args, meta, bundle: resolved, agents, labels, tables, repo, base, branch };
 
-	return item === undefined ? parsed : { ...parsed, item };
+	return { args: item === undefined ? parsed : { ...parsed, item }, deferred };
 }
 
 /**

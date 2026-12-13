@@ -1,54 +1,71 @@
 /**
- * The repository of a run that serves a work item: the projects entry of the host lists the repositories of the project,
- * and the item names the one that its work lands in.
+ * The repository and the input text of a run that serves a work item: the projects entry of the host lists the
+ * repositories of the project, the item names the one that its work lands in, and the contracts of the parleys that
+ * shape the item, then the text of the item, are the text of its blank `goal` or `item`.
  */
 import { resolve } from "node:path";
 import type { Client } from "@vzlentin/harness/client";
-import { Type } from "typebox";
+import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { gitSucceeds } from "../git.ts";
+import type { DeferredText } from "../launch/args.ts";
 import { repositoryAt } from "../launch/worktree.ts";
 import { UsageError } from "../workflow/find.ts";
-import { PLACEMENT_OPTIONS, type Placement } from "../workflow/meta.ts";
 
 /** The reply of a `repo list` request: the repositories of the project, each a name and a local path. */
 const REPOSITORIES = Type.Object({
 	repositories: Type.Array(Type.Object({ name: Type.String(), path: Type.String() })),
 });
 
-/** The reply of an `item read` request, of which only the repository counts here. */
-const ITEM = Type.Object({ repository: Type.Optional(Type.String()) });
+/** The reply of an `item read` request, of which the repository, the text and the edges count here. */
+const ITEM = Type.Object({
+	repository: Type.Optional(Type.String()),
+	text: Type.Optional(Type.String()),
+	edges: Type.Optional(Type.Array(Type.Object({ from: Type.String(), kind: Type.String(), to: Type.String() }))),
+});
+
+/** The reply of a `parley show` request: the parley with its status, and its text as `projects parley show` gives it. */
+const PARLEY = Type.Object({ parley: Type.Object({ status: Type.String() }), text: Type.String() });
+
+/** The reply of an `item read` request. */
+export type ItemReply = Static<typeof ITEM>;
+
+/** The `item read` reply of one item, read from the host once, at the first call. */
+export type ItemReader = () => Promise<ItemReply>;
 
 /** The start of the error of a host that has no loaded entry that serves the type of a request. */
 const UNSERVED = "no loaded entry serves request type";
 
-/** The label of a work item. */
-const ITEM_LABEL = /^item:([1-9][0-9]*)$/;
-
-/**
- * The ID of the work item that a run with `labels` serves, when its script takes `--repo`: the item gives the
- * repository of that script, and a script with no `--repo` looks up nothing.
- */
-export function servedItem(labels: readonly string[], placement: Placement): number | undefined {
-	if (!PLACEMENT_OPTIONS[placement].includes("repo")) return undefined;
-
-	for (const label of labels) {
-		const match = ITEM_LABEL.exec(label);
-
-		if (match !== null) return Number(match[1]);
+/** The value of `reply`, or undefined when no loaded entry of the host serves the type of its request. */
+async function unlessUnserved<T>(reply: Promise<T>): Promise<T | undefined> {
+	try {
+		return await reply;
+	} catch (error) {
+		if (error instanceof Error && error.message.startsWith(UNSERVED)) return undefined;
+		throw error;
 	}
+}
 
-	return undefined;
+/** The reader of the item `item` from the host of `client`, which sends `item read` once. */
+export function itemReader(client: Client, item: number): ItemReader {
+	let reply: Promise<ItemReply> | undefined;
+
+	return () => {
+		reply ??= client.requestEntry({ type: "item", action: "read", id: item }).then((value) => Value.Parse(ITEM, value));
+
+		return reply;
+	};
 }
 
 /**
- * The repository of a run that serves the item `item`, from the host of `client`: the real path of the repository that
- * the item names, or of the only repository of the project. A host with no entry that serves `repo`, or a project with
+ * The repository of a run that serves the item `item`, from the host of `client` and the item that `read` gives: the
+ * real path of the repository that the item names, or of the only repository of the project. A host with no entry that serves `repo`, or a project with
  * no repository, gives `repo`, the `--repo` of the command; with no `repo` and a `cwd` outside Git, it throws. A `repo`
  * that is not the item's repository, resolved from `cwd`, throws `UsageError`.
  */
 export async function itemRepository(
 	client: Client,
+	read: ItemReader,
 	item: number,
 	repo: string | undefined,
 	cwd: string,
@@ -66,7 +83,7 @@ export async function itemRepository(
 		return repo;
 	}
 
-	const { repository } = Value.Parse(ITEM, await client.requestEntry({ type: "item", action: "read", id: item }));
+	const { repository } = await read();
 	const only = repositories.length === 1 ? repositories[0] : undefined;
 	const name = repository ?? only?.name;
 
@@ -94,10 +111,67 @@ export async function itemRepository(
 
 /** The repositories of the project of the host of `client`; `undefined` when no entry of the host serves `repo`. */
 async function listRepositories(client: Client) {
+	return unlessUnserved(
+		client.requestEntry({ type: "repo", action: "list" }).then((value) => Value.Parse(REPOSITORIES, value)),
+	);
+}
+
+/**
+ * The text of the arg `deferred` from the item `item` that `read` gives: the text of each parley with the status `contract`
+ * that shapes the item, word for word from `parley show` and in edge order, then the text of the item when it is not
+ * blank. One part is the text as it is; more parts are joined by a blank line. Without a part, or with no entry that
+ * serves `item`, it is undefined for an optional arg and throws for a required one. A `parley show` that fails throws.
+ */
+export async function servedText(
+	client: Client,
+	read: ItemReader,
+	item: number,
+	deferred: DeferredText,
+): Promise<string | undefined> {
+	const { label, required } = deferred;
+	const reply = await unlessUnserved(read());
+
+	if (reply === undefined) {
+		if (!required) return undefined;
+
+		throw new Error(`item ${item}: no entry of the host serves item, so give the ${label}`);
+	}
+
+	const shaping = (reply.edges ?? []).filter(
+		(edge) => edge.kind === "shapes" && edge.to === `item:${item}` && edge.from.startsWith("parley:"),
+	);
+
+	const slugs = [...new Set(shaping.map((edge) => edge.from.slice("parley:".length)))];
+	const parts: string[] = [];
+	const open: string[] = [];
+
+	for (const slug of slugs) {
+		const shown = await showParley(client, item, slug);
+
+		if (shown.parley.status === "contract") parts.push(shown.text);
+		else if (shown.parley.status === "open") open.push(slug);
+	}
+
+	if (reply.text !== undefined && reply.text.trim() !== "") parts.push(reply.text);
+
+	if (parts.length === 1) return parts[0];
+
+	if (parts.length > 1) return `${parts.map((part) => part.replace(/\n+$/, "")).join("\n\n")}\n`;
+
+	if (!required) return undefined;
+
+	const contract = open.length === 0 ? "no contract" : `no signed contract (open parley: ${open.join(", ")})`;
+
+	throw new Error(`item ${item} has ${contract} and no text`);
+}
+
+/** The `parley show` reply of the parley `slug`, which shapes the item `item`; a failed request throws with its error. */
+async function showParley(client: Client, item: number, slug: string) {
 	try {
-		return Value.Parse(REPOSITORIES, await client.requestEntry({ type: "repo", action: "list" }));
+		return Value.Parse(PARLEY, await client.requestEntry({ type: "parley", action: "show", slug }));
 	} catch (error) {
-		if (error instanceof Error && error.message.startsWith(UNSERVED)) return undefined;
-		throw error;
+		const message = error instanceof Error ? error.message : String(error);
+
+		throw new Error(`item ${item}: parley ${slug} shapes it, and parley show failed: ${message}`);
 	}
 }

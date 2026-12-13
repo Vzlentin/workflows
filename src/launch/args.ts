@@ -48,6 +48,33 @@ async function readItem(
 	return text;
 }
 
+/** The label of a work item. */
+const ITEM_LABEL = /^item:([1-9][0-9]*)$/;
+
+/** The ID of the first work item that `labels` name, or undefined when they name none. */
+export function servedItemId(labels: readonly string[]): number | undefined {
+	for (const label of labels) {
+		const match = ITEM_LABEL.exec(label);
+
+		if (match !== null) return Number(match[1]);
+	}
+
+	return undefined;
+}
+
+/** The text args that the served item can fill: the item or the goal of the run. */
+const SERVED_TEXT_ARGS: readonly string[] = ["goal", "item"];
+
+/**
+ * A text arg `arg`, named by `label`, that the command line and stdin do not give, and that the host fills at the start
+ * from the item that the labels of the run serve.
+ */
+export type DeferredText = {
+	readonly arg: string;
+	readonly label: string;
+	readonly required: boolean;
+};
+
 /** A required argument `arg`, which `spec` declares, without a value. */
 type ArgMissing = { readonly arg: string; readonly spec: ArgSpec; readonly missing: true };
 
@@ -108,6 +135,8 @@ export function runArgs(name: string, meta: Meta, given: JsonObject): JsonObject
  * The checked `meta.args` values of `argv`; texts are read after every other value is checked. `repo`, `base` and
  * `branch` are the options that the placement of `meta` adds, and are undefined without them; `base` is `main` then.
  * `item` is the absolute path of the work item file that the positional text names, and is undefined for inline text.
+ * `deferred` is the first `goal` or `item` text arg with no value, no default and blank or no stdin, when `--serves`
+ * names a work item: the start fills it from the host.
  */
 export async function parseValues(meta: Meta, argv: readonly string[], io: Io, usage: string) {
 	const entries = Object.entries(meta.args);
@@ -172,24 +201,35 @@ export async function parseValues(meta: Meta, argv: readonly string[], io: Io, u
 	if (found !== undefined) throw new UsageError(`--${found.arg} must be ${found.expected}`, usage);
 
 	let item: string | undefined;
+	let deferred: DeferredText | undefined;
+	const served = servedItemId(labels);
 
 	for (const [arg, spec] of entries) {
 		if (spec.type !== "text") continue;
 		const raw = stringOption(values[arg]);
 		const parsedArg = raw === undefined ? undefined : parseTextArgument(raw, io.cwd);
 		const label = labelOf(arg, spec);
-		const optional = spec.required !== true;
+		const required = spec.required === true;
+
+		// The served item fills a blank `goal` or `item`, so blank stdin gives no value, as for an optional text.
+		const fillable =
+			served !== undefined && deferred === undefined && raw === undefined && SERVED_TEXT_ARGS.includes(arg);
 
 		if (spec.positional === true && parsedArg !== undefined && "file" in parsedArg) item = parsedArg.file;
 
 		const value =
-			raw === undefined && spec.default !== undefined ? spec.default : await readItem(parsedArg, io, label, optional);
+			raw === undefined && spec.default !== undefined
+				? spec.default
+				: await readItem(parsedArg, io, label, !required || fillable);
 
 		if (value !== undefined) args[arg] = value;
+		else if (fillable) deferred = { arg, label, required };
 	}
 
 	// A text value is always a string, from `readItem` or a string default, so a text can only be missing.
-	const missing = entries.find(([arg, spec]) => spec.type === "text" && spec.required && args[arg] === undefined);
+	const missing = entries.find(
+		([arg, spec]) => spec.type === "text" && spec.required && args[arg] === undefined && arg !== deferred?.arg,
+	);
 
 	if (missing !== undefined) throw new UsageError(`missing ${labelOf(...missing)}`);
 
@@ -202,6 +242,7 @@ export async function parseValues(meta: Meta, argv: readonly string[], io: Io, u
 		agents,
 		labels,
 		item,
+		deferred,
 		repo: placedOption("repo"),
 		base: placedOption("base") ?? "main",
 		branch: placedOption("branch"),
