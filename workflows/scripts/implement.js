@@ -2,7 +2,7 @@
 // `fix.js` run it in their directory. A caller gives `start`, the commit that the change starts from, and may give `memory`, the
 // `ref` of a run memory to go on with, `item`, the work item that the plan serves, `research`, the research document of
 // the plan, and `findings`, the review findings that this round fixes. The prompt gives the item, the research, the plan
-// and the findings, each that is not empty. The report subject is the subject of `item`, else of the plan. The commit
+// and the findings, each that is not empty, and no item when it is the plan text. The report subject is the subject of `item`, else of the plan. The commit
 // message is `message`; else, with `item`, the subject and body that the implementer writes, with a subject from `item`
 // when its subject is not a Conventional Commit; else the subject of the plan. Every Git step is safe to repeat: a resume runs a step again when its result
 // was not saved.
@@ -68,7 +68,7 @@ const notes = await memory(args.memory)
 const implementer = notes.session("implementer")
 
 const prompt = prompts.implement({
-	item: args.item ?? "",
+	item: args.item === plan ? "" : (args.item ?? ""),
 	research: args.research ?? "",
 	plan,
 	findings: args.findings ?? "",

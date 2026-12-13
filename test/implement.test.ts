@@ -66,6 +66,14 @@ describe("workflows implement", () => {
 		expect(prompt).not.toContain("## item");
 	});
 
+	it("gives the plan once and no item section when the item is the plan", async () => {
+		const same = await workflows(["implement", "--item", PLAN, PLAN], { cwd: repo, script: { edits: [FIXED] } });
+		expect(same.code).toBe(0);
+		const prompt = same.model.find("implement")?.prompt ?? "";
+		expect(prompt.split(PLAN)).toHaveLength(2);
+		expect(prompt).not.toContain("## item");
+	});
+
 	it("is blocked when the plan leads to no change", async () => {
 		const run = await workflows(["implement", "--json", PLAN], { cwd: repo });
 
