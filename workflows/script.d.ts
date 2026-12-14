@@ -337,20 +337,6 @@ declare function commitAll(message: string): Promise<void>;
  */
 declare function squash(start: string, message: string, subject: string): Promise<string>;
 
-/**
- * Writes the commit message of the change from `start` to `HEAD` in one turn of an `implementer` session with `low`
- * thinking, with the judge's `findings` lines when there are some, and squashes the change into one commit with it.
- * Returns the short head,
- * the commit subject, and `warnings`, the lines that it logged for a script's report. When the turn fails or gives an
- * empty subject, the message is the subject of `item`. A failed turn logs `commit message failed on <subject>: <error>,
- * so the message is the subject of the item`, and that line is the one warning; else `warnings` is empty.
- */
-declare function commitChange(
-	item: string,
-	start: string,
-	findings?: readonly string[],
-): Promise<{ head: string; subject: string; warnings: string[] }>;
-
 /** The judge fields of `judgeCommit`: the status of the judge and its score. A failed judge fails the caller. */
 type JudgeFields = {
 	status: "judged" | "rejected";
@@ -361,8 +347,8 @@ type JudgeFields = {
 };
 
 /**
- * The child run `judge` on the squashed commit from `start`. Returns `head` and `subject` of `committed` with the judge
- * fields.
+ * The child run `judge` on the squashed commit from `start`. Returns `head` and `subject` of `committed`, the short head
+ * and the subject of the squashed commit, with the judge fields.
  */
 declare function judgeCommit(
 	item: string,

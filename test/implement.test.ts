@@ -30,6 +30,7 @@ describe("workflows implement", () => {
 		expect(result).toEqual({
 			status: "implemented",
 			head,
+			message: SUBJECT,
 			reply: "I fixed the typo in README.md.",
 			memory: ["#0 implementer r1: Implement 1: README.md had wrold."],
 			report,

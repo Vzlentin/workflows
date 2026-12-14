@@ -1,12 +1,12 @@
-// The fix round of a work item that a judge rejected: one implement turn on the judge's findings, then `commitChange`:
-// the commit message turn on the judge's findings and the squash of the item from `start`. When the squashed commit has
-// the same tree and message as `HEAD` before the round, the round is `blocked`: `HEAD` goes back and no judge runs.
-// Else `judgeCommit` runs a new judge on the squashed commit.
+// The fix round of a work item that a judge rejected: one implement turn on the judge's findings, which also writes the
+// commit message of the whole item, so that it fixes the findings about the message, then the squash of the item from
+// `start` with that message. When the squashed commit has the same tree and message as `HEAD` before the round, the
+// round is `blocked`: `HEAD` goes back and no judge runs. Else `judgeCommit` runs a new judge on the squashed commit.
 // It runs in the current directory. A caller gives `start`, the commit that the item started from, `findings`, the
-// judge's findings as an array of lines, `message`, the commit message of the implement turn before the squash,
-// `round`, the round of the implementer's notes, and may give `memory`, the `ref` of a run memory to go on with. A
-// failure before the judge is a result of this run, `failed`, so that the caller saves it and a resume does not run the
-// fix round again. An aborted or orphaned child run, and a failed judge, fail this run, so that a resume runs it again.
+// judge's findings as an array of lines, `round`, the round of the implementer's notes, and may give `memory`, the
+// `ref` of a run memory to go on with. A failure before the judge is a result of this run, `failed`, so that the caller
+// saves it and a resume does not run the fix round again. An aborted or orphaned child run, and a failed judge, fail
+// this run, so that a resume runs it again.
 // Every Git step is safe to repeat: a resume runs a step again when its result was not saved.
 export const meta = {
 	description: "Fix a work item on the judge's findings in one implement turn, squash it into one commit, and judge it again.",
@@ -14,7 +14,6 @@ export const meta = {
 		item: { type: "text", positional: true, label: "work item", required: true },
 		start: { type: "string", required: true },
 		round: { type: "number", default: 1 },
-		message: { type: "string" },
 	},
 	exit: { judged: 0, rejected: 1, failed: 1, blocked: 1 },
 	outline: [
@@ -28,12 +27,10 @@ const subject = subjectOf(item)
 
 phase("fix")
 
-const plan = [item, "## Judge findings", findings.map((finding) => `- ${finding}`).join("\n")].join("\n\n")
-const implement = { plan, round, start }
+const listed = findings.map((finding) => `- ${finding}`).join("\n")
+const implement = { plan: item, item, findings: listed, round, start }
 
 if (args.memory !== undefined) implement.memory = args.memory
-
-if (args.message !== undefined) implement.message = args.message
 
 let reply
 let committed
@@ -45,14 +42,15 @@ try {
 
 	if (fixed.status !== "implemented") return { status: fixed.status, reply, report: [`${fixed.status} ${subject}`, reply] }
 
-	committed = await commitChange(item, start, findings)
+	const squashed = subjectOf(fixed.message)
+	committed = { head: await squash(start, fixed.message, squashed), subject: squashed }
 	const messageOf = (commit) => sh(["git", "log", "-1", "--format=%B", commit])
 	const sameTree = await ok(["git", "diff", "--quiet", before, "HEAD"])
 
 	if (sameTree && (await messageOf(before)) === (await messageOf("HEAD"))) {
 		await sh(["git", "reset", "-q", "--soft", before])
 
-		return { status: "blocked", reply, report: [`blocked ${subject}`, ...committed.warnings, reply] }
+		return { status: "blocked", reply, report: [`blocked ${subject}`, reply] }
 	}
 } catch (error) {
 	const message = error?.message ?? String(error)
@@ -69,10 +67,6 @@ try {
 
 const { status, ...shipped } = await judgeCommit(item, start, committed)
 
-const report = [
-	`judge ${shipped.score.toFixed(2)}: ${subject}`,
-	...shipped.findings.map((finding) => `  ${finding}`),
-	...committed.warnings,
-]
+const report = [`judge ${shipped.score.toFixed(2)}: ${subject}`, ...shipped.findings.map((finding) => `  ${finding}`)]
 
 return { status, shipped, reply, report }

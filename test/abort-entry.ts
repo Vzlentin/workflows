@@ -1,12 +1,12 @@
 /**
- * The entry of workflows with a stop: once `abortFix.armed` is set, the next child run `implement` of a fix round ends
- * as aborted before it runs, as a stop of that child run does. Vitest inlines harness, so the host of a test loads this
+ * The entry of workflows with a stop: once `abortFix.armed` is set, the next child run `implement`, the fix round of a
+ * fix run, ends as aborted before it runs, as a stop of that child run does. Vitest inlines harness, so the host of a test loads this
  * module, and the test arms it here.
  */
 import workflowsEntry from "../src/entry.ts";
 import type { Host } from "../src/run/version.ts";
 
-/** Whether the next `implement` of a fix round ends as aborted. */
+/** Whether the next `implement` ends as aborted. */
 type Abort = { armed: boolean };
 
 export const abortFix: Abort = { armed: false };
@@ -19,9 +19,9 @@ export default function abortEntry(host: Host) {
 			...definition,
 			phases: {
 				run: (...[task, runtime, context]: Parameters<typeof definition.phases.run>) => {
-					const { name, args } = task.input;
+					const { name } = task.input;
 
-					if (!abortFix.armed || name !== "implement" || !String(args.message).startsWith("fix: ")) {
+					if (!abortFix.armed || name !== "implement") {
 						return definition.phases.run(task, runtime, context);
 					}
 

@@ -50,7 +50,7 @@ const FIX = "# Demo\n\nHello, world\n";
 const REJECTED_Q1 = { answers: ["FAIL", ...Array(6).fill("PASS")], findings: ["1 FAIL: the typo stays."] };
 
 /** The model calls of a part: a ship with no judge. */
-const SHIP = ["research", "plan", "implement", "review", "commit"];
+const SHIP = ["research", "plan", "implement", "review"];
 
 const THANKS: Commit = {
 	subject: "docs: thank the reader",
@@ -190,7 +190,6 @@ describe("workflows campaign", () => {
 		expect(split?.prompt).toMatch(/^Split this goal into parts\.\n[\s\S]*\n\n## goal\n# Fix the README\n/);
 		expect(split?.prompt).not.toContain("## answer");
 		expect(split?.tools).toContain("respond");
-		expect(run.model.find("commit")?.prompt).not.toContain("branch");
 
 		const worktree = worktreeOf(run.id);
 		expect(git(worktree, "branch", "--show-current")).toBe("docs/readme");
@@ -733,7 +732,8 @@ describe("workflows campaign", () => {
 		expect(resumed.model.calls.map((call) => call.kind)).toEqual([...SHIP, "judge"]);
 		const worktree = worktreeOf(first.id);
 		const reflog = git(worktree, "reflog", "--format=%gs").split("\n");
-		expect(reflog.filter((line) => line === `commit: ${COMMIT.subject}`)).toHaveLength(1);
+		// The commit of the first implement and its squash, with the same subject: the resume makes no other.
+		expect(reflog.filter((line) => line === `commit: ${COMMIT.subject}`)).toHaveLength(2);
 		expect(git(worktree, "rev-list", "--count", `${start}..HEAD`)).toBe("2");
 	});
 

@@ -20,10 +20,9 @@ afterEach(() => rm(root, { recursive: true, force: true }));
 const ITEM = "# Fix the README typo\n\nThe README says wrold.";
 const SUBJECT = "Fix the README typo";
 const FIXED = "# Demo\n\nHello world\n";
-const MESSAGE = "fix: judge findings";
 
-/** The command line of a fix round of `ITEM` from `start`, with the implement message `MESSAGE`. */
-const fixArgs = (...more: string[]) => ["fix", "--start", start, "--message", MESSAGE, ...more, ITEM];
+/** The command line of a fix round of `ITEM` from `start`. */
+const fixArgs = (...more: string[]) => ["fix", "--start", start, ...more, ITEM];
 
 describe("workflows fix", () => {
 	it("is blocked with no judge when the round leaves the same tree and message, and puts HEAD back", async () => {
@@ -37,8 +36,29 @@ describe("workflows fix", () => {
 		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
 		expect(result.status).toBe("blocked");
 		expect(report).toEqual([`blocked ${SUBJECT}`, "I fixed the typo in README.md."]);
-		expect(run.model.calls.map((call) => call.kind)).toEqual(["implement", "commit"]);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["implement"]);
 		expect(git(repo, "rev-parse", "HEAD")).toBe(before);
+	});
+
+	it("gives the judge findings to the implementer and squashes with the message that it writes", async () => {
+		const scripts = join(repo, ".workflows", "scripts");
+		await mkdir(scripts, { recursive: true });
+		const findings = ["1 FAIL: the commit message has no body"];
+		await writeFile(
+			join(scripts, "caller.js"),
+			`export const meta = { exit: { judged: 0 } }\nreturn await run("fix", { item: ${JSON.stringify(ITEM)}, start: ${JSON.stringify(start)}, findings: ${JSON.stringify(findings)} })\n`,
+		);
+		git(repo, "add", ".workflows");
+		git(repo, "commit", "-qm", "caller");
+		const fixed = { subject: "fix(readme): correct the typo", body: "The README said wrold." };
+
+		const run = await workflows(["caller", "--json"], { cwd: repo, script: { edits: [FIXED], fixes: fixed } });
+
+		expect(run.code).toBe(0);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["implement", "judge"]);
+		expect(run.model.find("implement")?.prompt).toContain(`## findings\n- ${findings[0]}`);
+		expect(git(repo, "rev-list", "--count", `${start}..HEAD`)).toBe("1");
+		expect(git(repo, "log", "-1", "--format=%B").trim()).toBe(`${fixed.subject}\n\n${fixed.body}`);
 	});
 
 	it("returns the status of an implement child run that ends with an unknown status", async () => {
@@ -60,7 +80,7 @@ describe("workflows fix", () => {
 
 	it("ends as failed with no judge when a child run fails before the judge", async () => {
 		const hook = join(repo, ".git", "hooks", "commit-msg");
-		await writeFile(hook, `#!/bin/sh\nif grep -q '^${MESSAGE}' "$1"; then echo 'lint failed' >&2; exit 1; fi\n`);
+		await writeFile(hook, `#!/bin/sh\nif grep -q '^${COMMIT.subject}' "$1"; then echo 'lint failed' >&2; exit 1; fi\n`);
 		await chmod(hook, 0o755);
 
 		const run = await workflows(fixArgs("--json"), { cwd: repo, script: { edits: [FIXED] } });
@@ -89,7 +109,7 @@ describe("workflows fix", () => {
 		const resumed = await workflows(["resume", run.id ?? "", "--json"], { cwd: root, script: { edits: [FIXED] } });
 
 		expect(resumed.code).toBe(0);
-		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["implement", "commit", "judge"]);
+		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["implement", "judge"]);
 		expect(JSON.parse(resumed.stdout[1] ?? "").value.status).toBe("judged");
 		expect(await readFile(join(repo, "README.md"), "utf8")).toBe(FIXED);
 	});
@@ -111,6 +131,7 @@ describe("workflows fix", () => {
 		expect(git(repo, "rev-list", "--count", `${start}..HEAD`)).toBe("1");
 		expect(git(repo, "log", "-1", "--format=%B").trim()).toBe(`${COMMIT.subject}\n\n${COMMIT.body}`);
 		const reflog = git(repo, "reflog", "--format=%gs").split("\n");
-		expect(reflog.filter((line) => line === `commit: ${MESSAGE}`)).toHaveLength(1);
+		// The commit of the implement turn and the squash commit, with the same subject: the resume makes no other.
+		expect(reflog.filter((line) => line === `commit: ${COMMIT.subject}`)).toHaveLength(2);
 	});
 });
