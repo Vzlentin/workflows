@@ -105,60 +105,6 @@ const NOTES =
 	"the findings, each with its fix, and notes are what your review checked and found sound, and the lessons that " +
 	"later work needs, one in each note. Do not repeat the findings in the notes."
 
-// The germline tripwire: the paths that select the work (lint, checks, CI, prompts, agent rules). A change to one of
-// them that the work item does not allow ends the loop before any review. `root` is a folder that a pattern takes with
-// all its files, and `path` is one file at the root of the repository.
-const SELECTORS = [
-	{ pattern: "tools/oxlint/**", root: "tools/oxlint" },
-	{ pattern: "vite.config.ts", path: "vite.config.ts" },
-	{ pattern: ".github/**", root: ".github" },
-	{ pattern: "workflows/prompts/**", root: "workflows/prompts" },
-	{ pattern: "AGENTS.md", path: "AGENTS.md" },
-]
-
-// A work item that says this, with no `not`, `no`, `never` or `n't` before it, allows a change to any selector.
-const AUTHORIZED =
-	/(?<!(?:\bnot|\bno|\bnever|n't)\s+)(?:\ballow-(?:selectors|germline)\b|\b(?:allow|authori[sz]e|permit)\s+(?:changing|editing|modifying|changes\s+to|edits\s+to)\s+(?:the\s+)?(?:selectors|germline)\b|\b(?:allow|authori[sz]e|permit)\s+(?:the\s+)?(?:selector|germline)\s+(?:changes|edits)\b)/i
-
-// The path tokens of the work item: words cut at spaces, quotes and brackets, without trailing punctuation and `./`.
-const tokensOf = (text) =>
-	text
-		.split(/[\s`'"()[\]{}<>,;]+/)
-		.map((word) => word.replace(/[.:!?]+$/, "").replace(/^\.\//, ""))
-		.filter((word) => word !== "")
-
-// True when the token names `path`: the path itself, or a folder at or under the root of its selector as `<dir>`,
-// `<dir>/` or `<dir>/**`, or `<dir>/*` for the files directly in it.
-const names = (token, path, selector) => {
-	if (token === path) return true
-
-	if (selector.root === undefined) return false
-
-	const direct = token.endsWith("/*") && !token.endsWith("/**")
-	const dir = token.replace(/\/(?:\*\*?)?$/, "")
-
-	if (dir !== selector.root && !dir.startsWith(`${selector.root}/`)) return false
-
-	if (!path.startsWith(`${dir}/`)) return false
-
-	return !direct || !path.slice(dir.length + 1).includes("/")
-}
-
-// The changed selector paths that the work item does not allow, each with its pattern.
-const trippedOf = (paths, text) => {
-	if (AUTHORIZED.test(text)) return []
-
-	const tokens = tokensOf(text)
-
-	return paths.flatMap((path) => {
-		const selector = SELECTORS.find((one) => path === one.path || (one.root !== undefined && path.startsWith(`${one.root}/`)))
-
-		if (selector === undefined || tokens.some((token) => names(token, path, selector))) return []
-
-		return [{ path, pattern: selector.pattern }]
-	})
-}
-
 const notes = await memory(args.memory)
 
 // The plan of the change, the same in every round, the findings of the last FIX review, the ledger of the next review,

@@ -380,17 +380,28 @@ declare function writePatch(path: string, from: string): Promise<string>;
 declare function changedPaths(from: string): Promise<string[]>;
 
 /**
- * The test cases (`it(...)` and `test(...)`, with modifiers such as `.each`) that the change from `from` to `HEAD`
- * removes while a target file of their test file still exists at `HEAD`. `paths` are the changed paths, default
- * `changedPaths(from)`. The targets of a test file are the files that it imports with a relative path at `from` or
- * `HEAD`, else the files of its stem, without test files. `targets` are those at `HEAD`, the changed ones first, and
- * empty when the test file has no target. A test whose targets are all deleted is left out. It only reads, and with no
+ * The test cases (`it(...)`, `test(...)` and `propTest(...)`, with modifiers such as `.each`) that the change from
+ * `from` to `HEAD` removes while a target file of their test file still exists at `HEAD`. `paths` are the changed
+ * paths, default `changedPaths(from)`. The targets of a test file are the files that it imports with a relative path
+ * at `from` or `HEAD`, else the files of its stem, without test files. `targets` are those at `HEAD`, the changed
+ * ones first, and empty when the test file has no target. A test whose targets are all deleted is left out. It only reads, and with no
  * changed test file it runs no Git command.
  */
 declare function deletedTests(
 	from: string,
 	paths?: readonly string[],
 ): Promise<{ file: string; name: string; targets: string[] }[]>;
+
+/**
+ * The changed selector paths of the germline tripwire that the work item `text` does not allow, each with the selector
+ * pattern that it matches: the files under `tools/oxlint/`, `.github/`, `workflows/prompts/` and `tools/tear/`, the root
+ * files `vite.config.ts`, `AGENTS.md` and `tear.pins.json`, and the `*.tear.ts` and `*.system.ts` files of any folder.
+ * A word of `text` allows a path when it is the path, the pattern, or for a folder pattern a folder at or under its
+ * root. A path that matches more than one selector must be allowed for each of them, and its pattern is the first
+ * one that does not allow it. An authorization of selector
+ * changes in `text` allows every path.
+ */
+declare function trippedOf(paths: readonly string[], text: string): { path: string; pattern: string }[];
 
 /**
  * The worktrees of the repository of `dir`, default the directory of `sh`, from `git worktree list --porcelain`, the

@@ -26,7 +26,10 @@ const BEFORE_REGEX = new Set([
 	"await",
 ]);
 
-/** The modifiers of `it` and `test` that take their own arguments before the test call, as `it.each([...])(...)`. */
+/** The functions whose calls are test cases. */
+const TEST_CALLS = new Set(["it", "test", "propTest"]);
+
+/** The modifiers of a test call that take their own arguments before the test call, as `it.each([...])(...)`. */
 const WITH_ARGUMENTS = new Set(["each", "for", "skipIf", "runIf"]);
 
 /** The index after the end of the line at `at`. */
@@ -180,15 +183,15 @@ function afterTypeArguments(tokens, at) {
 }
 
 /**
- * The names of the test cases of JS or TS source: the first string argument of each `it(...)` and `test(...)` call,
- * with chained modifiers such as `.each([...])`, `.each<T>([...])`, `.skipIf(...)`, `.only` or `.todo`. A member call
- * such as `re.test(...)` is not a test case.
+ * The names of the test cases of JS or TS source: the first string argument of each `it(...)`, `test(...)` and
+ * `propTest(...)` call, with chained modifiers such as `.each([...])`, `.each<T>([...])`, `.skipIf(...)`, `.only` or
+ * `.todo`. A member call such as `re.test(...)` is not a test case.
  */
 function testNames(tokens) {
 	const found = [];
 
 	for (const [index, token] of tokens.entries()) {
-		if (token.kind !== "word" || (token.value !== "it" && token.value !== "test")) continue;
+		if (token.kind !== "word" || !TEST_CALLS.has(token.value)) continue;
 
 		const before = tokens[index - 1];
 

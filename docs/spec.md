@@ -370,30 +370,42 @@ the rules of its round, which `thermoloop.js` gives:
   and a new finding takes the next number. When the reply rebuts a finding with `file:line` or test evidence and the
   reviewer still disagrees, the reviewer answers ESCALATE at once, and no fix round runs for it.
 
-Before the review of each round, the germline tripwire checks the change, with no model call. It lists every path
-that changes from the start commit to `HEAD` with `changedPaths`: added, modified and deleted paths, and both paths of
-a rename. A path is a selector path when it matches one of five patterns: `tools/oxlint/**`, `vite.config.ts`,
-`.github/**`, `workflows/prompts/**` and `AGENTS.md`. `vite.config.ts` and `AGENTS.md` match only at the root of the
-repository, and a `**` pattern matches every file under its folder. The work item allows a changed selector path when:
+Before the review of each round, the germline tripwire checks the change, with no model call. It lists every path that
+changes from the start commit to `HEAD` with `changedPaths`: added, modified and deleted paths, and both paths of a
+rename, and gives them to `trippedOf` with the work item. A path is a selector path when it matches one of nine
+patterns: `tools/oxlint/**`, `vite.config.ts`, `.github/**`, `workflows/prompts/**`, `AGENTS.md`, `**/*.tear.ts`,
+`**/*.system.ts`, `tear.pins.json` and `tools/tear/**`. `vite.config.ts`, `AGENTS.md` and `tear.pins.json` match only
+at the root of the repository, and a folder pattern (`<dir>/**`) matches every file under its folder. A suffix
+pattern, `**/*.tear.ts` or `**/*.system.ts`, matches a file of any folder whose name ends with the suffix after a stem
+that is not empty: `parley.tear.ts` and `test/parley.tear.ts` match, and `.tear.ts`, `test/.tear.ts` and
+`test/parley.tear.ts.bak` do not. A path can match more than one pattern, such as `tools/tear/parley.tear.ts`. The
+work item allows a changed selector path when it allows the path for each pattern that the path matches, or when it
+authorizes selector changes. It allows a path for a pattern when one of its words, cut at spaces, quotes and brackets,
+without trailing `.:!?` and a leading `./`, names the path for that pattern: the word is the path, the pattern, or,
+for a folder pattern, a folder at or under the folder of the pattern as `<dir>`, `<dir>/` or `<dir>/**` (all the files
+under it), or `<dir>/*` (only the files directly in it). A folder word does not allow a path of a suffix pattern:
+`test/` or `test/**` does not allow `test/parley.tear.ts`, and `tools/tear/` alone does not allow
+`tools/tear/parley.tear.ts`. The match is case-sensitive, so `docs/vite.config.ts`, `vite.config.ts.bak` or another
+file of the same folder do not allow the path.
 
-- One of its words, cut at spaces, quotes and brackets, without trailing `.:!?` and a leading `./`, is the path, or a
-  folder at or under the folder of the pattern as `<dir>`, `<dir>/` or `<dir>/**` (all the files under it), or
-  `<dir>/*` (only the files directly in it). The match is case-sensitive, so `docs/vite.config.ts`,
-  `vite.config.ts.bak` or another file of the same folder do not allow the path.
-- It authorizes selector changes: `allow-selectors`, `allow-germline`, `allow`, `authorize` or `permit` followed by
-  `changing`, `editing`, `modifying`, `changes to` or `edits to` and `selectors` or `germline`, or followed by
-  `selector` or `germline` and `changes` or `edits`, with no `not`, `no`, `never` or `n't` just before it.
+The work item authorizes selector changes when it says `allow-selectors`, `allow-germline`, `allow`, `authorize` or
+`permit` followed by `changing`, `editing`, `modifying`, `changes to` or `edits to` and `selectors` or `germline`, or
+followed by `selector` or `germline` and `changes` or `edits`, with no `not`, `no`, `never` or `n't` just before it.
 
 When a changed selector path is not allowed, the round logs `ESCALATE` and the run ends at once: it writes no round
 patch, opens no review session, makes no model call and runs no fix round. The result is `escalated` with `rounds`, the
 round, `reason`, `the change edits selector paths that the work item does not allow: <paths>`, and `findings`, one
-line `<path> matches the selector <pattern>, and the work item does not allow it.` for each path. A fix round that
+line `<path> matches the selector <pattern>, and the work item does not allow it.` for each path. For a path that
+matches more than one pattern, `<pattern>` is the first pattern, in the order of the list above, that does not allow
+the path: `tools/tear/parley.tear.ts` with no allowed pattern names `**/*.tear.ts`. A fix round that
 edits a selector path so ends before the review of the next round. `ship` and `campaign` handle this result as any
-other `escalated` result. The rules of the tripwire are in `thermoloop.js`, not in a template.
+other `escalated` result. The rules of the tripwire are in `workflows/lib/selectors.js` and `thermoloop.js`, not in a
+template.
 
 After the tripwire, the deleted-test check runs before the review of each round, with no model call. It uses
-`deletedTests` on the changed paths of the tripwire: it finds each test case, `it(...)` or `test(...)` with modifiers
-such as `.each`, `.each<T>`, `.skipIf` or `.todo`, that the test files at the start commit have and the test files at
+`deletedTests` on the changed paths of the tripwire: it finds each test case, `it(...)`, `test(...)` or
+`propTest(...)` with modifiers such as `.each`, `.each<T>`, `.skipIf` or `.todo`, that the test files at the start
+commit have and the test files at
 `HEAD` do not have, also in a deleted test file. It reads the test calls and the imports from the tokens of the file, so
 the text of comments, strings, templates and regular expressions does not count. A test file is a JS or TS file `*.test.<ext>`, `*.spec.<ext>` or under a
 `__tests__` folder. The targets of a test file are the files that it imports with a relative path at the start commit
@@ -1175,6 +1187,7 @@ the run started with. A script's own declaration of the same name takes their pl
 | `await writePatch(path, from)` | Writes `git diff --binary` from `from` to `HEAD` to the file `path`, and returns `path` |
 | `await changedPaths(from)` | The paths that change from `from` to `HEAD`, from `git diff --no-renames --name-only -z`: added, modified and deleted paths, and both the old and the new path of a rename. It only reads, so a repeat is safe |
 | `await deletedTests(from, paths)` | The test cases that the change from `from` to `HEAD` removes while a target file of their test file still exists at `HEAD`, as `{ file, name, targets }`, with the rules of the deleted-test check of [Thermoloop](#thermoloop). `paths` are the changed paths, default `changedPaths(from)`. It reads the test files with `git show` and the tracked files with `git ls-tree`. It only reads, so a repeat is safe, and with no changed test file it runs no Git command |
+| `trippedOf(paths, text)` | The paths of `paths` that are selector paths that the work item `text` does not allow, as `{ path, pattern }`, with the rules of the germline tripwire of [Thermoloop](#thermoloop). It runs no command |
 | `await prOf(ref, fields, { settle })` | The pull request of `ref` with the JSON `fields`, from `gh pr view`. It fails when `gh` fails, or with `settle` returns `{ error }`, as `sh` does |
 | `prBranch(pr)` | The local branch of the pull request `pr`: `pr/<number>` when `isCrossRepository` is true, else `headRefName`. `thermoloop`, `judge` and `land` use this name |
 | `await isBranch(name, dir)` | True when `name` is a local branch of the repository of `dir`, default the current directory |
