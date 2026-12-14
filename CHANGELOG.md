@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.9.0](https://github.com/Vzlentin/workflows/compare/v0.8.3...v0.9.0) (2026-12-14)
+
+
+### ⚠ BREAKING CHANGES
+
+* **ship:** squash with the implementer's commit message ([#103](https://github.com/Vzlentin/workflows/issues/103))
+
+### Features
+
+* **ship:** squash with the implementer's commit message ([#103](https://github.com/Vzlentin/workflows/issues/103)) ([ee86961](https://github.com/Vzlentin/workflows/commit/ee86961173bb52f098aff5c871f410a999f8b00f))
+* **thermoloop:** escalate selector edits before each review ([1835f59](https://github.com/Vzlentin/workflows/commit/1835f598a9b1882a707d555010cc48c5c4097d0d))
+* **thermoloop:** flag deleted tests before each review ([a45e080](https://github.com/Vzlentin/workflows/commit/a45e080da7ca2add1e247fcc12c8d17e883b3eb0))
+* **thermoloop:** guard the Tear selectors and count propTest cases ([9588f5a](https://github.com/Vzlentin/workflows/commit/9588f5a36959bc0826aaebec23d571c5ddd26bc8))
+
+
+### Bug Fixes
+
+* **campaign:** implement the judge findings before the thermoloop ([34da45b](https://github.com/Vzlentin/workflows/commit/34da45b676e2786f806698e60d32c154c17b246a))
+* **pi:** keep workflow runs on the session host ([2706a2d](https://github.com/Vzlentin/workflows/commit/2706a2d1c45f93e8174b16f4f96d7f7857cf516e))
+
 ## [0.8.3](https://github.com/Vzlentin/workflows/compare/v0.8.2...v0.8.3) (2026-12-13)
 
 
