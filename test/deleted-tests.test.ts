@@ -1,8 +1,8 @@
 // Properties of the pure helpers of workflows/lib/tests.js: jsTokens, testNames and importSpecifiers.
 import { readFileSync } from "node:fs";
 import { type Gen, gen, property } from "@anomaly/tear/pbt";
-import { createVitestPropTest } from "@anomaly/tear/pbt/vitest";
-import { describe, expect, test } from "vite-plus/test";
+import { describe, expect } from "vite-plus/test";
+import { propTest, SEED, stringFrom } from "./pbt.ts";
 
 /** A token of `jsTokens`. */
 interface Token {
@@ -23,21 +23,11 @@ interface Snippet {
 	readonly expected: readonly string[];
 }
 
-/** The seed of every property, so that CI runs the same cases. `PBT_SEED` replaces it for a replay. */
-const SEED = 20_261_214;
-
 const LIB_SOURCE = readFileSync(new URL("../workflows/lib/tests.js", import.meta.url), "utf8");
 
 // SAFETY: tests.js defines these three functions with the types of `Lib`; a lib file has no exports to import.
 // oxlint-disable-next-line typescript/no-implied-eval -- it evaluates the lib file, as the script prelude does.
 const lib = new Function(`${LIB_SOURCE}\nreturn { jsTokens, testNames, importSpecifiers };`)() as Lib;
-
-const propTest = createVitestPropTest(test);
-
-/** A string of the characters `chars`. */
-function stringFrom(chars: string, minLength: number, maxLength: number): Gen<string> {
-	return gen.stringOf(gen.constantFrom(...chars.split("")), { minLength, maxLength });
-}
 
 /** A snippet that has nothing to find. */
 function decoy(source: string): Snippet {

@@ -390,7 +390,8 @@ file of the same folder do not allow the path.
 
 The work item authorizes selector changes when it says `allow-selectors`, `allow-germline`, `allow`, `authorize` or
 `permit` followed by `changing`, `editing`, `modifying`, `changes to` or `edits to` and `selectors` or `germline`, or
-followed by `selector` or `germline` and `changes` or `edits`, with no `not`, `no`, `never` or `n't` just before it.
+followed by `selector` or `germline` and `changes` or `edits`, in any letter case, with no `not`, `no`, `never` or
+`n't` just before it.
 
 When a changed selector path is not allowed, the round logs `ESCALATE` and the run ends at once: it writes no round
 patch, opens no review session, makes no model call and runs no fix round. The result is `escalated` with `rounds`, the
