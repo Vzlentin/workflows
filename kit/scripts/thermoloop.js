@@ -68,16 +68,18 @@ const CHECK_F0 =
 // a bug, or a missing requirement, and a contested rebuttal goes to a person, so the rounds end.
 const scope = (round, checked) =>
 	(round === 1
-		? "Check the change in this order, before the order of the Output section: (1) completeness against the work " +
-			"item and the intent, (2) correctness: bugs, and test proof that can fail when the behavior breaks, not a " +
-			"tautological test, (3) structural simplification by the Standards. Number the findings F1..Fn."
+		? "Check the change in this order: (1) completeness against the work item and the intent, (2) correctness: " +
+			"bugs, and test proof that can fail when the behavior breaks, not a tautological test, (3) structural " +
+			"simplification that strictly removes complexity without changing behavior. Number the findings F1..Fn."
 		: `Review the full change from the start commit, round-${round}.patch, against the findings of the earlier ` +
 			"review (F1..Fn) and the reply. Structural taste is closed after round 1: do not report a new structural or " +
 			"style finding. Answer FIX only for (a) an Fi of the findings that is not resolved, (b) a concrete bug or " +
 			"regression anywhere in the change, with its file:line evidence or a failing repro or test, or (c) a " +
-			"requirement of the work item that is not built. An Fi that is not resolved keeps its number, and a new " +
-			"finding takes the next number. When the reply rebuts a finding with file:line or test evidence and you still " +
-			"disagree, answer ESCALATE at once, not FIX: no fix round settles a contested rebuttal.") +
+			"requirement of the work item that is not built. If fixing a round-1 structural finding caused a regression " +
+			"or required new workarounds, report a finding to revert that structural change (or ESCALATE) rather than " +
+			"patching on top of it. An Fi that is not resolved keeps its number, and a new finding takes the next " +
+			"number. When the reply rebuts a finding with file:line or test evidence and you still disagree, answer " +
+			"ESCALATE at once, not FIX: no fix round settles a contested rebuttal.") +
 	(checked ? ` ${CHECK_F0}` : "")
 
 // One F0 finding of the deleted-test check.
