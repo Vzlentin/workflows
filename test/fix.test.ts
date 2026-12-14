@@ -61,6 +61,28 @@ describe("workflows fix", () => {
 		expect(git(repo, "log", "-1", "--format=%B").trim()).toBe(`${fixed.subject}\n\n${fixed.body}`);
 	});
 
+	it("fixes a finding about the commit message only, with no file change", async () => {
+		await writeFile(join(repo, "README.md"), FIXED);
+		git(repo, "commit", "-qam", `${COMMIT.subject}\n\n${COMMIT.body}`);
+		const scripts = join(repo, ".workflows", "scripts");
+		await mkdir(scripts, { recursive: true });
+		const findings = ["1 FAIL: the commit message has no scope"];
+		await writeFile(
+			join(scripts, "caller.js"),
+			`export const meta = { exit: { judged: 0 } }\nreturn await run("fix", { item: ${JSON.stringify(ITEM)}, start: ${JSON.stringify(start)}, findings: ${JSON.stringify(findings)} })\n`,
+		);
+		git(repo, "add", ".workflows");
+		git(repo, "commit", "-qm", "caller");
+		const fixed = { subject: "fix(readme): correct the typo", body: "The README said wrold." };
+
+		const run = await workflows(["caller", "--json"], { cwd: repo, script: { fixes: fixed } });
+
+		expect(run.code).toBe(0);
+		expect(run.model.calls.map((call) => call.kind)).toEqual(["implement", "judge"]);
+		expect(git(repo, "rev-list", "--count", `${start}..HEAD`)).toBe("1");
+		expect(git(repo, "log", "-1", "--format=%B").trim()).toBe(`${fixed.subject}\n\n${fixed.body}`);
+	});
+
 	it("returns the status of an implement child run that ends with an unknown status", async () => {
 		const scripts = join(repo, ".workflows", "scripts");
 		await mkdir(scripts, { recursive: true });

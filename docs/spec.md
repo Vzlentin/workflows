@@ -14,16 +14,16 @@ headless and resumable. It runs in the [harness](https://github.com/Vzlentin/har
 calls and the progress of the run. See [Runs in the harness host](#runs-in-the-harness-host).
 
 `src/` is the engine that runs workflows: run directories, the script task, sessions, retries, resume and
-workflow scripts. Every workflow script is a command: `workflows <wf>` runs `.workflows/scripts/<wf>.js` of the project or `workflows/scripts/<wf>.js` of the package, and the `meta` at
-the top of the script declares its arguments. See [Workflow scripts](#workflow-scripts). `workflows/scripts/ship.js` and
-`workflows/scripts/campaign.js` are scripts of the package. `ship` selects the repository and creates the worktree, through its
-`meta`, then runs in the worktree the child runs `workflows/scripts/rpi.js` and `workflows/scripts/thermoloop.js`, the
-squash with the commit message of the first implement round, and the child run `workflows/scripts/judge.js` on the
+workflow scripts. Every workflow script is a command: `workflows <wf>` runs `.workflows/scripts/<wf>.js` of the project or `kit/scripts/<wf>.js` of the package, and the `meta` at
+the top of the script declares its arguments. See [Workflow scripts](#workflow-scripts). `kit/scripts/ship.js` and
+`kit/scripts/campaign.js` are scripts of the package. `ship` selects the repository and creates the worktree, through its
+`meta`, then runs in the worktree the child runs `kit/scripts/rpi.js` and `kit/scripts/thermoloop.js`, the
+squash with the commit message of the first implement round, and the child run `kit/scripts/judge.js` on the
 squashed commit. `campaign` creates the
-worktree in the same way, runs `workflows/scripts/ship.js` with no judge once for each work item, and
-`workflows/scripts/judge.js` once on the change of all the items.
-When that judge rejects the change, `campaign` runs `workflows/scripts/implement.js` once on its findings, then
-`workflows/scripts/thermoloop.js` once on that change when the implement changed it, and `judge.js` again.
+worktree in the same way, runs `kit/scripts/ship.js` with no judge once for each work item, and
+`kit/scripts/judge.js` once on the change of all the items.
+When that judge rejects the change, `campaign` runs `kit/scripts/implement.js` once on its findings, then
+`kit/scripts/thermoloop.js` once on that change when the implement changed it, and `judge.js` again.
 
 ```text
 research session:   research (documents the code as it is)
@@ -35,10 +35,10 @@ review session:     review (SHIP, FIX or ESCALATE)  ->  findings (on FIX, back t
 judge session:      fixed rubric, on the squashed commit
 ```
 
-The research, plan and first implement sessions are `workflows/scripts/rpi.js`, the review sessions and the implement
-sessions after them `workflows/scripts/thermoloop.js` (at most `--rounds` reviews), and the judge session
-`workflows/scripts/judge.js`, which `judgeCommit` of the script lib runs.
-Each implement session is a child run of `workflows/scripts/implement.js`, which `rpi.js` and `thermoloop.js` both run.
+The research, plan and first implement sessions are `kit/scripts/rpi.js`, the review sessions and the implement
+sessions after them `kit/scripts/thermoloop.js` (at most `--rounds` reviews), and the judge session
+`kit/scripts/judge.js`, which `judgeCommit` of the script lib runs.
+Each implement session is a child run of `kit/scripts/implement.js`, which `rpi.js` and `thermoloop.js` both run.
 
 Each box is a new session.
 
@@ -366,7 +366,7 @@ the rules of its round, which `thermoloop.js` gives:
 Before the review of each round, the germline tripwire checks the change, with no model call. It lists every path that
 changes from the start commit to `HEAD` with `changedPaths`: added, modified and deleted paths, and both paths of a
 rename, and gives them to `trippedOf` with the work item. A path is a selector path when it matches one of nine
-patterns: `tools/oxlint/**`, `vite.config.ts`, `.github/**`, `workflows/prompts/**`, `AGENTS.md`, `**/*.tear.ts`,
+patterns: `tools/oxlint/**`, `vite.config.ts`, `.github/**`, `kit/prompts/**`, `AGENTS.md`, `**/*.tear.ts`,
 `**/*.system.ts`, `tear.pins.json` and `tools/tear/**`. `vite.config.ts`, `AGENTS.md` and `tear.pins.json` match only
 at the root of the repository, and a folder pattern (`<dir>/**`) matches every file under its folder. A suffix
 pattern, `**/*.tear.ts` or `**/*.system.ts`, matches a file of any folder whose name ends with the suffix after a stem
@@ -393,7 +393,7 @@ line `<path> matches the selector <pattern>, and the work item does not allow it
 matches more than one pattern, `<pattern>` is the first pattern, in the order of the list above, that does not allow
 the path: `tools/tear/parley.tear.ts` with no allowed pattern names `**/*.tear.ts`. A fix round that
 edits a selector path so ends before the review of the next round. `ship` and `campaign` handle this result as any
-other `escalated` result. The rules of the tripwire are in `workflows/lib/selectors.js` and `thermoloop.js`, not in a
+other `escalated` result. The rules of the tripwire are in `kit/lib/selectors.js` and `thermoloop.js`, not in a
 template.
 
 After the tripwire, the deleted-test check runs before the review of each round, with no model call. It uses
@@ -483,7 +483,7 @@ In the step `split`, a planner session splits the goal into parts with the `spli
 todo of the run, not an item of the board of the project; the split schema and the result call it `item`. The step logs
 the number of parts, such as `2 parts`. Then each
 part ships in turn, in one worktree on the branch `campaign/<run-id>`, or `--branch`: the research, the plan, the rounds, the
-review and the squash of `workflows/scripts/ship.js`, with `judge: false`, from the commit that the part before it made. No
+review and the squash of `kit/scripts/ship.js`, with `judge: false`, from the commit that the part before it made. No
 part gets its own judge: only the campaign judge below judges the change. So each shipped
 part is one commit, with the commit message that its own first implement round wrote, as in `ship`. No `ship/<run-id>` branch is made,
 and nothing is merged or pushed. Each part is a ship child run, with its own
@@ -740,7 +740,7 @@ argument.
 
 The project folder is `.workflows/` at the root of the current directory's Git repository, or in the current
 directory outside a repository. A root run that serves a work item with a repository takes the `.workflows/` of that
-repository: see [Serves](#serves). It has the shape of the script side of the package, `workflows/` of the package: it
+repository: see [Serves](#serves). It has the shape of the script side of the package, `kit/` of the package: it
 can hold `scripts/*.js`, `prompts/*.md` and `agents.json`. A project file adds to the package files, and replaces
 the package file of the same name in the same folder. Only the package has `lib/`. The `agents.json` tables do not
 replace each other: they merge by role name and field, as [Roles](#roles) says.
@@ -979,7 +979,7 @@ more then. A command that follows a run shows only the lines that come after it 
 is the subject of the first `text` argument, or else the file name without `.js`, the workflow name, or `stdin`. The
 run's task ends as failed, and its saved calls stay in the host store for the resume. `workflows log <run-id>` shows the failed call with the last lines of its error. See [Log](#log).
 
-`workflows/scripts/ship.js` stops with an error when it gets no `start` argument: `ship runs only through workflows ship or
+`kit/scripts/ship.js` stops with an error when it gets no `start` argument: `ship runs only through workflows ship or
 workflows campaign, which give it the start commit`. `run("ship", { repo })` gets its own worktree and `start`, as
 `workflows ship` does. `run("ship")` without `repo` runs in the caller's directory and needs `start` from the caller.
 The script does not check where `start` comes from: with `start` from another script, it runs in that script's
@@ -1159,8 +1159,8 @@ args, and saves the reply, so a resume returns it and does not send the request 
 
 #### The script lib
 
-Every script also gets these helpers of the files of `workflows/lib/`, which the run puts after the calls above. The run
-gives a script only the helpers that `workflows/script.d.ts` declares: the other names of the lib files are not globals
+Every script also gets these helpers of the files of `kit/lib/`, which the run puts after the calls above. The run
+gives a script only the helpers that `kit/script.d.ts` declares: the other names of the lib files are not globals
 of a script. The helpers use only the calls above. A lib file only declares: it runs no code when it loads, so the order
 of the files does not change the result. A run saves the lib with its scripts and prompts, so a resume uses the lib that
 the run started with. A script's own declaration of the same name takes their place.
@@ -1175,7 +1175,7 @@ the run started with. A script's own declaration of the same name takes their pl
 | `await memory(ref)` | The run memory of `ref`, `{ path, item }`: the file `<path>/notes.txt` of `#<k> <note>` lines, and `<path>/notes.keys`, the key `<run-id>/<note>.<n>` of each note, its stored line and the count of that line among the adds of this execution, from 1, whose line is `<k>`; an add whose key is there adds no note. Without `ref.path`, opens the store `<runDir>/memory` with `mkdir -p` and `touch`. `.ref` goes to a child run. `.note(author, round, notes)` adds each note, as the line `[part <item> ]<author>[ r<round>]: <note>`, with its whitespace collapsed, empty ones left out, and words cut from its end above 280 UTF-8 bytes, then whole characters when no space is left; a lone surrogate counts 3 bytes. `.text` is a promise of the notes, one `#<k> <note>` line each. `.finish(item, result)` gives `result` as it is and runs no turn. `.session(name)` is a session of the role `name` with the key `memory <name>`, whose first `.ask(prompt, { schema })` starts with a `## memory` section of the `#<k> <note>` lines of the notes, and whose `.noted(round, prompt, rule)` adds `When you are done, answer with respond: text is <rule> Each note is one line of at most 280 bytes.`, asks for `{ text, notes }`, adds the notes under the role name, and returns the text. `.noted(round, prompt, rule, fields)`, with `fields` an object of field name to rule, also adds `` `<field>` is <rule>`` for each field after `text is <rule>`, asks for each field as a required string, and returns `{ text, ...fields }` |
 | `await noteLines(notes)` | The `#<k> <note>` lines of `notes.text`, without empty lines |
 | `await commitAll(message)` | Stages every change, and commits it as `message` when something is staged, with the check and the commit in one command, so that a repeat makes no second commit. The shell runs the commit with `exec`, so a stop of the run also stops the commit |
-| `await squash(start, message, subject)` | Squashes the commits since `start` into one commit with `message`, logs `commit <short> <subject>` and returns the short head. When nothing changed since `start`, it makes no commit, logs `nothing to commit since <short>` and returns the short head. Safe to repeat: it is one command, so a repeat resets a squash commit that was made but not saved. The shell runs the commit in the background and kills it on `TERM`, so a stop of the run also stops the commit |
+| `await squash(start, message)` | Squashes the commits since `start` into one commit with `message`, logs `commit <short> <subject>` and returns `{ head, subject }`, the short head and the subject of `message`. When nothing changed since `start`, it makes no commit, logs `nothing to commit since <short>` and returns the short head with that subject. Safe to repeat: it is one command, so a repeat resets a squash commit that was made but not saved. The shell runs the commit in the background and kills it on `TERM`, so a stop of the run also stops the commit |
 | `await judgeCommit(item, start, committed)` | Runs the child run `judge` with `item` and `start`, and returns `head` and `subject` of `committed`, the short head and the subject of the squashed commit, with the judge fields `status`, `score`, `answers`, `findings` and `divergence`. A failed judge fails the caller |
 | `await writePatch(path, from)` | Writes `git diff --binary` from `from` to `HEAD` to the file `path`, and returns `path` |
 | `await changedPaths(from)` | The paths that change from `from` to `HEAD`, from `git diff --no-renames --name-only -z`: added, modified and deleted paths, and both the old and the new path of a rename. It only reads, so a repeat is safe |
@@ -1188,7 +1188,7 @@ the run started with. A script's own declaration of the same name takes their pl
 | `await changeOf(args, { wip })` | `{ start, intent, checkout, dirty }` of the change of a script's `args`. With `args.start`, it is `args.start` and `args.item`, not dirty, with no Git step. Else it is the change that `args.change` points at from `args.base`, with the rules of [Thermoloop](#thermoloop), and it calls `title` with the subject of the intent: `start` is the start commit, `intent` is `args.item` or the pull request or the commit messages, `checkout` is the branch of a change that ends on a branch other than the current one, and `dirty` says that the current checkout has changes that are not committed. With `wip`, a change in the current checkout commits them first as `wip`, and a change whose branch another worktree has with changes that are not committed fails |
 | `await inCheckout(name, change, args)` | Runs the script `name` again as a child run with `args` and the `item` and `start` of the change: with `repo`, the worktree that has the branch of the change checked out, else with `checkout`, that branch, in a worktree of its own. Returns its result with the last report line `worktree <path>`, the worktree that has the branch |
 
-`workflows/script.d.ts` declares these globals for editors. A project gets the same completion when it copies
+`kit/script.d.ts` declares these globals for editors. A project gets the same completion when it copies
 `script.d.ts` and `jsconfig.json` into `.workflows/`, and copies them again after an upgrade of the package.
 
 With `schema`, a JSON Schema, the session gets a `respond` tool for that turn. The model gives its answer as
@@ -1217,7 +1217,7 @@ first:
 2. The run: `--agents <name>=<provider>/<id>:<thinking>,...` of the command, or `args.agents` of the `workflow` tool.
 3. `<repo>/.workflows/agents.json`, in the project folder.
 4. `$XDG_CONFIG_HOME/workflows/agents.json`, or `~/.config/workflows/agents.json` without `XDG_CONFIG_HOME`.
-5. `workflows/agents.json` of the package: an empty table, `{}`.
+5. `kit/agents.json` of the package: an empty table, `{}`.
 6. The host agent of harness: the Pi default model and thinking level.
 
 ```json
@@ -1459,8 +1459,8 @@ with the script that the run saved. The `project` file of the run directory name
 that host from any directory.
 
 Resume continues the pending work in the host. For a script, see [Saved inputs and resume](#saved-inputs-and-resume).
-For `ship`, it uses the work item, repository, start commit, `workflows/scripts/ship.js`, prompts and round limit
-that the run saved before it started, and the agents tables of the resume. `campaign` does the same with its goal and `workflows/scripts/campaign.js`: the split,
+For `ship`, it uses the work item, repository, start commit, `kit/scripts/ship.js`, prompts and round limit
+that the run saved before it started, and the agents tables of the resume. `campaign` does the same with its goal and `kit/scripts/campaign.js`: the split,
 the splits, the shipped items, the questions and the rundown are not run again. It does not read the work item file again, select or clone the
 repository again, or create another branch. Answered turns are not sent to the model again. A turn that was in
 progress is sent again.
@@ -2457,7 +2457,7 @@ The tool takes one of `name`, `script`, `resume` or `save`, plus `args` with `na
   the error `cwd works only with name or script`. A relative path is the error `cwd must be an absolute path: <cwd>`,
   and a path that is not a directory is the error `cwd is not a directory: <cwd>`. In each case, no command starts.
 
-The tool adds two guidelines to the system prompt. The first tells the model to read `workflows/script.d.ts` of the
+The tool adds two guidelines to the system prompt. The first tells the model to read `kit/script.d.ts` of the
 package before it writes a `script`, by the absolute path that the tool module computes from its own location. The
 second says that `background: true` is for long runs, whose result comes later as a message, and that `resume` follows
 the run. The guidelines are at most 1,000 characters. A test checks that `script.d.ts` declares every global and lib
@@ -2637,13 +2637,13 @@ task of the caller's run. A child run without a worktree can have an empty run d
 
 ## Prompts
 
-`workflows/prompts/` holds the Pi prompt templates `research`, `plan`, `implement`, `review`, `judge`, and
+`kit/prompts/` holds the Pi prompt templates `research`, `plan`, `implement`, `review`, `judge`, and
 `split` and `rundown` for `campaign`. Edit the wording there. Keep the
 frontmatter and the last line `$@`: the run removes them, then adds its inputs as `## <name>` sections.
-`workflows/scripts/thermoloop.js` adds the rules of the [review loop](#thermoloop), so a template edit cannot
+`kit/scripts/thermoloop.js` adds the rules of the [review loop](#thermoloop), so a template edit cannot
 remove them. `memory(...).session(...).noted` of the [script lib](#the-script-lib) adds the `respond` answer rule
 of the plan, findings and implement turns. In the same way,
-`workflows/scripts/campaign.js` adds the `respond` answer rule of `split`. The judge rubric is fixed: its seven
+`kit/scripts/campaign.js` adds the `respond` answer rule of `split`. The judge rubric is fixed: its seven
 answers, in question order, make the score, and any FAIL rejects the change. `judge` and `rundown` hold their own `respond` answer rules. A run uses the
 templates as they were when it started.
 
@@ -2716,7 +2716,7 @@ The engine files in `src/`:
 - `run/catchup.ts`: the catch-up hook `workflows.runs`, which tells the host agent about the runs that ended.
 - `git.ts`: run a process, and Git commands.
 
-The script side in `workflows/`, published as it is:
+The script side in `kit/`, published as it is:
 
 - `scripts/`: the workflow scripts of the package.
 - `lib/`: the helpers that every workflow script gets, in themed files. They run in the sandbox. A function that

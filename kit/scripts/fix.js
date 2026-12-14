@@ -42,8 +42,7 @@ try {
 
 	if (fixed.status !== "implemented") return { status: fixed.status, reply, report: [`${fixed.status} ${subject}`, reply] }
 
-	const squashed = subjectOf(fixed.message)
-	committed = { head: await squash(start, fixed.message, squashed), subject: squashed }
+	committed = await squash(start, fixed.message)
 	const messageOf = (commit) => sh(["git", "log", "-1", "--format=%B", commit])
 	const sameTree = await ok(["git", "diff", "--quiet", before, "HEAD"])
 

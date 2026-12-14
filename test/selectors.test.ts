@@ -1,4 +1,4 @@
-// Properties of the germline tripwire of workflows/lib/selectors.js: trippedOf and AUTHORIZED.
+// Properties of the germline tripwire of kit/lib/selectors.js: trippedOf and AUTHORIZED.
 import { readFileSync } from "node:fs";
 import { type Gen, gen, property } from "@anomaly/tear/pbt";
 import { describe, expect } from "vite-plus/test";
@@ -43,7 +43,7 @@ interface Field {
 	readonly value: string;
 }
 
-const LIB_SOURCE = readFileSync(new URL("../workflows/lib/selectors.js", import.meta.url), "utf8");
+const LIB_SOURCE = readFileSync(new URL("../kit/lib/selectors.js", import.meta.url), "utf8");
 
 // SAFETY: selectors.js defines these three names with the types of `Lib`; a lib file has no exports to import.
 // oxlint-disable-next-line typescript/no-implied-eval -- it evaluates the lib file, as the script prelude does.

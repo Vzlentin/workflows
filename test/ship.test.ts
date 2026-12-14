@@ -352,7 +352,9 @@ export default function ({ events }) {
 
 		expect(run.code).toBe(0);
 		const { value: result, report } = JSON.parse(run.stdout[1] ?? "");
-		expect(result).toMatchObject({ status: "shipped", rounds: 2 });
+		expect(result).toMatchObject({ status: "shipped", rounds: 2, subject: COMMIT.subject });
+		expect(result.change?.branch).toBe(BRANCH);
+		expect(git(worktreeOf(run.id), "log", "-1", "--format=%B")).toBe(`${COMMIT.subject}\n\n${COMMIT.body}`);
 		expect(report[0]).toMatch(SHIPPED);
 		expect(run.model.calls.map((call) => call.kind)).toEqual([
 			"implement",
@@ -366,6 +368,7 @@ export default function ({ events }) {
 		const first = run.model.find("implement")?.prompt;
 		expect(once(first)).toBe(1);
 		expect(first).toContain("\n\n## plan\nFix the README typo");
+		expect(first).toContain("`subject` is ");
 
 		for (const prompt of [run.model.find("review")?.prompt, run.model.find("review", 1)?.prompt]) {
 			expect(once(prompt)).toBe(1);
@@ -811,7 +814,12 @@ export default function ({ events }) {
 	it("squashes with the message of the first implement round before the judge, so the judge sees the message", async () => {
 		const run = await workflows(["ship", "--json", "Fix the README typo"], {
 			cwd: repo,
-			script: { edits: [FIXED], needsBody: true },
+			script: {
+				edits: [FIXED, `${FIXED}Thanks.\n`],
+				verdicts: ["FIX", "SHIP"],
+				fixes: { subject: "fix: apply review", body: "" },
+				needsBody: true,
+			},
 		});
 
 		expect(run.code).toBe(0);

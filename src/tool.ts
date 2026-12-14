@@ -219,8 +219,8 @@ export const DESCRIPTION =
 	"set to true, the call returns at once and the result comes later as a message. `cwd` is the directory " +
 	"where the run starts.";
 
-/** `workflows/script.d.ts` of this package: the script API, which the model reads before it writes a script. */
-const SCRIPT_TYPES = fileURLToPath(new URL("../workflows/script.d.ts", import.meta.url));
+/** `kit/script.d.ts` of this package: the script API, which the model reads before it writes a script. */
+const SCRIPT_TYPES = fileURLToPath(new URL("../kit/script.d.ts", import.meta.url));
 
 /** The rules that the tool adds to the system prompt. */
 export const GUIDELINES = [

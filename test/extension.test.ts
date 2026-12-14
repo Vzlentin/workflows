@@ -710,7 +710,7 @@ describe("the workflow tool", () => {
 
 	it("points to script.d.ts of its package in prompt guidelines of at most 1,000 characters", () => {
 		const rules = (tool.promptGuidelines ?? []).map((rule) => `- ${rule}`).join("\n");
-		expect(rules).toContain(join(import.meta.dirname, "..", "workflows", "script.d.ts"));
+		expect(rules).toContain(join(import.meta.dirname, "..", "kit", "script.d.ts"));
 		expect(rules.length).toBeLessThanOrEqual(1000);
 	});
 
@@ -1330,7 +1330,7 @@ describe("the installed extension", () => {
 		const vp = join(repo, "node_modules", "vite-plus", "bin", "vp");
 		await run(process.execPath, [vp, "pack", "--out-dir", join(workflows, "dist")], { cwd: repo });
 		await copyFile(join(repo, "package.json"), join(workflows, "package.json"));
-		await symlink(join(repo, "workflows"), join(workflows, "workflows"));
+		await symlink(join(repo, "kit"), join(workflows, "kit"));
 		await symlink(join(repo, "node_modules"), join(workflows, "node_modules"));
 		await mkdir(piWorkflows, { recursive: true });
 
@@ -1369,7 +1369,7 @@ describe("the installed extension", () => {
 		expect(registered.description).toBe(toolModule.DESCRIPTION);
 		expect(registered.parameters).toEqual(toolModule.PARAMETERS);
 		expect(registered.promptGuidelines?.join("\n")).toContain(
-			join(modules, "@vzlentin", "workflows", "workflows", "script.d.ts"),
+			join(modules, "@vzlentin", "workflows", "kit", "script.d.ts"),
 		);
 	});
 

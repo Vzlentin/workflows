@@ -216,15 +216,15 @@ function rows() {
 /** The names of the own properties of `globalThis` in a sandbox, as a script returns them. */
 const NAMES = Type.Array(Type.String());
 
-/** The names of the `declare const` and `declare function` lines of `workflows/script.d.ts`, in file order. */
+/** The names of the `declare const` and `declare function` lines of `kit/script.d.ts`, in file order. */
 async function declaredNames(): Promise<string[]> {
-	const declarations = await readFile("workflows/script.d.ts", "utf8");
+	const declarations = await readFile("kit/script.d.ts", "utf8");
 
 	// An overloaded function has one declaration for each overload.
 	return [...new Set([...declarations.matchAll(/^declare (?:const|function) (\w+)/gm)].map(([, name]) => name ?? ""))];
 }
 
-describe("workflows/script.d.ts", () => {
+describe("kit/script.d.ts", () => {
 	it("declares every global and lib helper that a script gets", async () => {
 		const declared = await declaredNames();
 		const bundle = await loadBundle();
@@ -249,7 +249,7 @@ describe("workflows/script.d.ts", () => {
 	});
 
 	it("declares in Result the fields of RESULT_OBJECT, the result object that the engine checks", async () => {
-		const declarations = await readFile("workflows/script.d.ts", "utf8");
+		const declarations = await readFile("kit/script.d.ts", "utf8");
 		const body = /^type Result = \{\n(.*?)\n\};$/ms.exec(declarations)?.[1] ?? "";
 		const fields = [...body.matchAll(/^\t(\w+)\??:/gm)].map(([, name]) => name);
 
@@ -258,7 +258,7 @@ describe("workflows/script.d.ts", () => {
 
 	it("gives a script no name of the lib that it does not declare", async () => {
 		const declared = await declaredNames();
-		const lib = await readFolder("workflows", "lib", ".js");
+		const lib = await readFolder("kit", "lib", ".js");
 
 		const names = Object.values(lib).flatMap((code) =>
 			[...code.matchAll(/^(?:async function|function|const|let|class) (\w+)/gm)].map(([, name]) => name ?? ""),
@@ -2439,17 +2439,17 @@ return { branch: await sh(["git", "branch", "--show-current"]), start: args.star
 		expect(git(repo, "worktree", "list", "--porcelain").split("\n\n")).toHaveLength(1);
 	});
 
-	it("squashes nothing when nothing changed since the start, and gives the short head", async () => {
+	it("squashes nothing when nothing changed since the start, and gives the short head and subject", async () => {
 		const repo = join(root, "repo");
 		const start = await repository(repo);
-		await writeFile(join(repo, "x.js"), `return await squash("${start}", "m", "s")`);
+		await writeFile(join(repo, "x.js"), `return await squash("${start}", "m")`);
 
 		const run = await workflows(["x.js", "--json"], { cwd: repo });
 
 		expect(run.code).toBe(0);
 		const short = git(repo, "rev-parse", "--short", "HEAD");
 		expect(git(repo, "rev-parse", "HEAD")).toBe(start);
-		expect(JSON.parse(run.stdout[1] ?? "").value).toBe(short);
+		expect(JSON.parse(run.stdout[1] ?? "").value).toEqual({ head: short, subject: "m" });
 		expect(run.stderr).toContainEqual(expect.stringContaining(`nothing to commit since ${short}`));
 	});
 

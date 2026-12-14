@@ -83,8 +83,7 @@ const reviewed = await run("thermoloop", { item, rounds, start, patches, plan, r
 if (reviewed.status !== "approved") return notes.finish(item, unshipped(reviewed))
 
 // The first round wrote the message of the whole item: the later rounds only fix review findings.
-const squashed = subjectOf(message)
-const committed = { head: await squash(start, message, squashed), subject: squashed }
+const committed = await squash(start, message)
 
 if (!judge) {
 	return notes.finish(item, {
