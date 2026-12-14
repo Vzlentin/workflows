@@ -392,7 +392,7 @@ const KINDS: readonly (readonly [string, Kind])[] = [
 	["Plan this change.", "plan"],
 	["Give every finding of your review", "findings"],
 	["Implement this plan", "implement"],
-	["Perform a deep code quality audit", "review"],
+	["Review this change against the work item", "review"],
 	["You are deciding whether to merge", "judge"],
 	["Split this goal into parts.", "split"],
 	["Give a rundown of the failed part", "rundown"],

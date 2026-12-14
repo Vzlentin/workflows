@@ -83,6 +83,9 @@ describe("workflows thermoloop", () => {
 			"Answer FIX only for (a) an Fi of the findings that is not resolved, (b) a concrete bug or regression anywhere in the change, with its file:line evidence or a failing repro or test, or (c) a requirement of the work item that is not built.",
 		);
 		expect(review).toContain(
+			"If fixing a round-1 structural finding caused a regression or required new workarounds, report a finding to revert that structural change (or ESCALATE) rather than patching on top of it.",
+		);
+		expect(review).toContain(
 			"When the reply rebuts a finding with file:line or test evidence and you still disagree, answer ESCALATE at once, not FIX",
 		);
 		expect(review).not.toMatch(/fix\.patch|settled\./);
@@ -100,7 +103,7 @@ describe("workflows thermoloop", () => {
 		expect(await readFile(join(memory, "notes.txt"), "utf8")).toMatch(/^#0 reviewer r1: Findings 1: /);
 		expect(run.model.find("review")?.prompt).not.toContain("## memory");
 		expect(run.model.find("review", 1)?.prompt).toMatch(
-			/^## memory\n#0 reviewer r1: Findings 1: one word changes\.\n#1 implementer r2: Implement 1: README\.md had wrold\.\n\nPerform/,
+			/^## memory\n#0 reviewer r1: Findings 1: one word changes\.\n#1 implementer r2: Implement 1: README\.md had wrold\.\n\nReview/,
 		);
 
 		expect(git(repo, "branch", "--show-current")).toBe("feature");
@@ -206,7 +209,7 @@ describe("workflows thermoloop", () => {
 		expect(JSON.parse(run.stdout[1] ?? "").value.memory).toEqual(notes);
 		const memory = join(runsOf(root), run.id ?? "", "memory");
 		expect(await readFile(join(memory, "notes.txt"), "utf8")).toBe(`${notes.join("\n")}\n`);
-		expect(run.model.find("review", 1)?.prompt).toMatch(new RegExp(`^## memory\\n${notes.join("\\n")}\\n\\nPerform`));
+		expect(run.model.find("review", 1)?.prompt).toMatch(new RegExp(`^## memory\\n${notes.join("\\n")}\\n\\nReview`));
 	});
 
 	it("adds a plain note once when its add runs again at resume", async () => {

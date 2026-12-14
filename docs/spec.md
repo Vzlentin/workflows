@@ -355,13 +355,15 @@ a `## findings` section, the ledger: the findings of the last FIX review. Every 
 the rules of its round, which `thermoloop.js` gives:
 
 - Round 1 checks, in this order: (1) completeness against the work item and the intent, (2) correctness, bugs, and
-  test proof that can fail when the behavior breaks, not a tautological test, (3) structural simplification. It
-  numbers its findings `F1..Fn`.
+  test proof that can fail when the behavior breaks, not a tautological test, (3) structural simplification that
+  strictly removes complexity without changing behavior. It numbers its findings `F1..Fn`.
 - From round 2, structural taste is closed. The review answers FIX only for (a) an `Fi` of the ledger that is not
   resolved, (b) a concrete bug or regression anywhere in the change, with its `file:line` evidence or a failing repro
-  or test, or (c) a requirement of the work item that is not built. An `Fi` that is not resolved keeps its number,
-  and a new finding takes the next number. When the reply rebuts a finding with `file:line` or test evidence and the
-  reviewer still disagrees, the reviewer answers ESCALATE at once, and no fix round runs for it.
+  or test, or (c) a requirement of the work item that is not built. If fixing a round-1 structural finding caused a
+  regression or required new workarounds, the review reverts that structural change (or escalates) instead of patching
+  on top of it. An `Fi` that is not resolved keeps its number, and a new finding takes the next number. When the reply
+  rebuts a finding with `file:line` or test evidence and the reviewer still disagrees, the reviewer answers ESCALATE at
+  once, and no fix round runs for it.
 
 Before the review of each round, the germline tripwire checks the change, with no model call. It lists every path that
 changes from the start commit to `HEAD` with `changedPaths`: added, modified and deleted paths, and both paths of a

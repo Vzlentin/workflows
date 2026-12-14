@@ -205,9 +205,11 @@ describe("workflows ship", () => {
 		for (const call of [research, plan]) expect(call?.prompt).not.toContain("## memory");
 		expect(implement?.prompt.startsWith(`${memory(1)}Implement this plan`)).toBe(true);
 
-		expect(review?.prompt.startsWith(`${memory(2)}Perform a deep code quality audit`)).toBe(true);
+		expect(review?.prompt.startsWith(`${memory(2)}Review this change against the work item`)).toBe(true);
 		expect(run.model.find("implement", 1)?.prompt.startsWith(`${memory(3)}Implement this plan`)).toBe(true);
-		expect(run.model.find("review", 1)?.prompt.startsWith(`${memory(4)}Perform a deep code quality audit`)).toBe(true);
+		expect(run.model.find("review", 1)?.prompt.startsWith(`${memory(4)}Review this change against the work item`)).toBe(
+			true,
+		);
 
 		// Only the first prompt of a session gets the memory.
 		expect(findings?.prompt).not.toContain("## memory");
@@ -229,20 +231,18 @@ describe("workflows ship", () => {
 			/\n\nWhen you are done, answer with respond: SHIP if your review has no finding, FIX if it has one or more, ESCALATE if a finding needs a decision of a person that the work item and the plan do not give, or a change outside the work item\. A cosmetic note alone is not a finding: do not answer FIX for it\.$/,
 		);
 		// Each finding quotes its evidence, and a note of the memory or the reply settles no choice.
-		expect(review?.prompt).toContain(
-			"Give the evidence of each finding: its `path:line`, and the text of that line quoted exactly as it is in the code.",
-		);
+		expect(review?.prompt).toContain("Quote `path:line` and the exact line from the code.");
 		expect(review?.prompt).not.toContain("Do not reopen a choice");
 		// Round 1 checks completeness, then correctness, then structure, and numbers its findings.
 		expect(review?.prompt).toContain(
-			"## scope\nCheck the change in this order, before the order of the Output section: (1) completeness against the work item and the intent, (2) correctness: bugs, and test proof that can fail when the behavior breaks, not a tautological test, (3) structural simplification by the Standards. Number the findings F1..Fn.\n\nWhen you are done",
+			"## scope\nCheck the change in this order: (1) completeness against the work item and the intent, (2) correctness: bugs, and test proof that can fail when the behavior breaks, not a tautological test, (3) structural simplification that strictly removes complexity without changing behavior. Number the findings F1..Fn.\n\nWhen you are done",
 		);
 		expect(review?.prompt).not.toContain("\n## findings\n");
 		// From round 2, the review gets the full change from the start, the ledger of the last FIX review and the reply,
 		// with the taste closed and a contested rebuttal escalated.
 		const second = join(runs(), run.id ?? "", "round-2.patch");
 		expect(run.model.find("review", 1)?.prompt).toContain(
-			`\n\n## change\n${second}\n\n## findings\nFindings 1: replace wrold with world in README.md.\n\n## reply\nI fixed the typo in README.md.\n\n## scope\nReview the full change from the start commit, round-2.patch, against the findings of the earlier review (F1..Fn) and the reply. Structural taste is closed after round 1: do not report a new structural or style finding. Answer FIX only for (a) an Fi of the findings that is not resolved, (b) a concrete bug or regression anywhere in the change, with its file:line evidence or a failing repro or test, or (c) a requirement of the work item that is not built. An Fi that is not resolved keeps its number, and a new finding takes the next number. When the reply rebuts a finding with file:line or test evidence and you still disagree, answer ESCALATE at once, not FIX: no fix round settles a contested rebuttal.\n\nWhen you are done`,
+			`\n\n## change\n${second}\n\n## findings\nFindings 1: replace wrold with world in README.md.\n\n## reply\nI fixed the typo in README.md.\n\n## scope\nReview the full change from the start commit, round-2.patch, against the findings of the earlier review (F1..Fn) and the reply. Structural taste is closed after round 1: do not report a new structural or style finding. Answer FIX only for (a) an Fi of the findings that is not resolved, (b) a concrete bug or regression anywhere in the change, with its file:line evidence or a failing repro or test, or (c) a requirement of the work item that is not built. If fixing a round-1 structural finding caused a regression or required new workarounds, report a finding to revert that structural change (or ESCALATE) rather than patching on top of it. An Fi that is not resolved keeps its number, and a new finding takes the next number. When the reply rebuts a finding with file:line or test evidence and you still disagree, answer ESCALATE at once, not FIX: no fix round settles a contested rebuttal.\n\nWhen you are done`,
 		);
 		expect(await readFile(second, "utf8")).toContain("-Hello wrold\n+Hello world\n");
 
@@ -1376,7 +1376,7 @@ describe("workflows show --pick", () => {
 
 		expect(await pick("✓ plan")).toBe(await conversationOf(/Plan this change\./));
 		expect(await pick("  +1 -1 in 1 file")).toBe(await conversationOf(/Implement this plan/));
-		expect(await pick("  SHIP")).toBe(await conversationOf(/Perform a deep code quality audit/));
+		expect(await pick("  SHIP")).toBe(await conversationOf(/Review this change against the work item/));
 		const [items = []] = asked;
 		const closed = items.flatMap((item) => (item.value === undefined ? [untimed(item.text)] : []));
 
@@ -1664,7 +1664,9 @@ describe("workflows resume of ship runs", () => {
 		expect(resumed.code).toBe(0);
 		expect(resumed.model.calls.map((call) => call.kind)).toEqual(["review", "judge"]);
 		expect(resumed.model.find("review")?.prompt).toContain("## reply\nI fixed the typo in README.md.");
-		expect(resumed.model.find("review")?.prompt.startsWith(`${memory(2)}Perform a deep code quality audit`)).toBe(true);
+		expect(
+			resumed.model.find("review")?.prompt.startsWith(`${memory(2)}Review this change against the work item`),
+		).toBe(true);
 		expect(git(worktreeOf(first.id), "log", "--format=%s")).toBe(`${COMMIT.subject}\ninitial`);
 	});
 });
