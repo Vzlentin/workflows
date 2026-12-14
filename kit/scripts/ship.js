@@ -1,6 +1,6 @@
 // `workflows ship` and each `workflows campaign` item, in its worktree: the child runs `rpi.js` and `thermoloop.js`,
-// then `commitChange` and `judgeCommit`: the commit message turn, the squash, and the child run `judge.js` on the
-// squashed commit. With `direct`, ship runs `implement.js` with the item as the plan in place of `rpi.js`, so there is
+// then the squash of the change with the commit message of the first implement round, and `judgeCommit`, the child run
+// `judge.js` on the squashed commit. With `direct`, ship runs `implement.js` with the item as the plan in place of `rpi.js`, so there is
 // no research and no plan turn. With `judge: false`, ship does not run `judgeCommit`, and the ship is `shipped` after
 // the commit. A caller may give `memory`, the `ref` of a run memory to go on with. The engine renames the branch
 // from `subject` of the result, and sets its `change`. The ship is `shipped` when the judge says `judged`, else `rejected`, which exits 1
@@ -60,27 +60,30 @@ const notes = await memory(args.memory)
 async function implementItem() {
 	phase("implement")
 
-	const { status, reply, memory: lines } = await run("implement", {
+	const { status, message, reply, memory: lines } = await run("implement", {
 		plan: item,
+		item,
 		round: 1,
 		start,
-		message: subject,
 		memory: notes.ref,
 	})
 
-	return status === "implemented" ? { status, plan: "", reply } : { status, rounds: 1, reply, handoff: item, memory: lines }
+	return status === "implemented"
+		? { status, message, plan: "", reply }
+		: { status, rounds: 1, reply, handoff: item, memory: lines }
 }
 
 const built = direct ? await implementItem() : await run("rpi", { item, start, memory: notes.ref })
 
 if (built.status !== "implemented") return notes.finish(item, unshipped(built))
 
-const { plan, reply } = built
+const { message, plan, reply } = built
 const reviewed = await run("thermoloop", { item, rounds, start, patches, plan, reply, memory: notes.ref })
 
 if (reviewed.status !== "approved") return notes.finish(item, unshipped(reviewed))
 
-const committed = await commitChange(item, start)
+// The first round wrote the message of the whole item: the later rounds only fix review findings.
+const committed = await squash(start, message)
 
 if (!judge) {
 	return notes.finish(item, {
@@ -89,7 +92,7 @@ if (!judge) {
 		head: committed.head,
 		subject: committed.subject,
 		memory: reviewed.memory,
-		report: [`shipped ${subject} in ${reviewed.rounds} rounds, ${committed.head}`, ...committed.warnings],
+		report: [`shipped ${subject} in ${reviewed.rounds} rounds, ${committed.head}`],
 	})
 }
 
@@ -102,5 +105,5 @@ return notes.finish(item, {
 	rounds: reviewed.rounds,
 	...shipped,
 	memory: reviewed.memory,
-	report: [`${status} ${subject} in ${reviewed.rounds} rounds, judge ${judged}, ${shipped.head}`, ...committed.warnings],
+	report: [`${status} ${subject} in ${reviewed.rounds} rounds, judge ${judged}, ${shipped.head}`],
 })

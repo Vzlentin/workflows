@@ -174,7 +174,9 @@ describe("workflows thermoloop", () => {
 		expect(git(repo, "log", "-1", "--format=%B")).toBe(`${fix.subject}\n\n${fix.body}`);
 		const subjects = git(repo, "log", "--format=%s", `${start}..HEAD`).split("\n");
 		expect(subjects.filter((subject) => /^round \d+$/.test(subject))).toEqual([]);
-		expect(run.model.find("implement")?.prompt).toContain("`subject` is the commit subject of your change");
+		expect(run.model.find("implement")?.prompt).toContain(
+			"`subject` is the commit subject of the whole change of the work item, not only of this round",
+		);
 	});
 
 	it("commits a fix round as fix: <item subject> when the implementer's subject is not a Conventional Commit", async () => {

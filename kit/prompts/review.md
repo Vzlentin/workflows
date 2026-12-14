@@ -6,7 +6,7 @@ Perform a deep code quality audit of this change.
 
 The `## change` section names the patch of the full change from its start commit. The `## scope` section gives the rules of this round. From the second round, a `## findings` section holds the findings of the earlier review.
 
-The commits of the rounds carry a placeholder message, and a later step writes the final message. Do not report a finding on a commit message.
+The commit messages of the rounds are not part of this review: the judge checks the message of the squashed commit. Do not report a finding on a commit message.
 
 Report reproduced correctness bugs first. A test that fails in one of several runs is a finding, also when the next run passes: name the test. The plan is what this round implemented, and the reply explains the choices of the implementer. The memory has the notes of the earlier sessions. A reply or a note does not settle a choice: check it against the code.
 

@@ -1,7 +1,7 @@
 import { mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { git, progressOf, repository, sandbox, workflows, worktreeAt } from "./support.ts";
+import { COMMIT, git, progressOf, repository, sandbox, workflows, worktreeAt } from "./support.ts";
 
 let root: string;
 let repo: string;
@@ -34,7 +34,8 @@ describe("workflows rpi", () => {
 		const head = git(worktree, "rev-parse", "--short", "HEAD");
 		expect(report).toEqual([`implemented ${ITEM}, ${head}`]);
 		expect(git(worktree, "branch", "--show-current")).toBe(`rpi/${run.id}`);
-		expect(result).toMatchObject({ status: "implemented", head, reply: "I fixed the typo in README.md." });
+		const message = `${COMMIT.subject}\n\n${COMMIT.body}`;
+		expect(result).toMatchObject({ status: "implemented", head, message, reply: "I fixed the typo in README.md." });
 		expect(result.change).toEqual({ repository: await realpath(repo), branch: `rpi/${run.id}` });
 		expect(result.memory).toEqual([
 			"#0 planner: Plan 1: one word changes.",
@@ -48,7 +49,7 @@ describe("workflows rpi", () => {
 		expect(implement).toContain(`## item\n${ITEM}\n\n## research\nSummary: README.md:1 says wrold.\n\n`);
 		expect(implement).toContain("## plan\nProblem: README.md says wrold.");
 
-		expect(git(worktree, "log", "--format=%s", `${start}..HEAD`)).toBe(ITEM);
+		expect(git(worktree, "log", "--format=%B", `${start}..HEAD`)).toBe(message);
 		expect(git(repo, "branch", "--show-current")).toBe("feature");
 	});
 	it("gives the change of its caller's checkout to a caller that runs it in place", async () => {

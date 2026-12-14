@@ -10,7 +10,7 @@ const SELECTORS = [
 	{ pattern: "tools/oxlint/**", root: "tools/oxlint" },
 	{ pattern: "vite.config.ts", path: "vite.config.ts" },
 	{ pattern: ".github/**", root: ".github" },
-	{ pattern: "workflows/prompts/**", root: "workflows/prompts" },
+	{ pattern: "kit/prompts/**", root: "kit/prompts" },
 	{ pattern: "AGENTS.md", path: "AGENTS.md" },
 	{ pattern: "**/*.tear.ts", suffix: ".tear.ts" },
 	{ pattern: "**/*.system.ts", suffix: ".system.ts" },

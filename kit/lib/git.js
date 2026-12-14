@@ -11,11 +11,14 @@ async function commitAll(message) {
 }
 
 /**
- * Squashes the commits since `start` into one commit with `message`, logs `commit <short> <subject>` and returns the
- * short head. When nothing changed since `start`, it makes no commit, logs `nothing to commit since <short>` and returns
- * the short head, which is `start`. The shell runs the commit with `exec`, so a stop of the run also stops the commit.
+ * Squashes the commits since `start` into one commit with `message`, logs `commit <short> <subject>` and returns
+ * `{ head, subject }`: the short head and the subject of `message`. When nothing changed since `start`, it makes no
+ * commit, logs `nothing to commit since <short>` and returns the short head, which is `start`, with that subject. The
+ * shell runs the commit in the background and kills it on `TERM`, so a stop of the run also stops the commit.
  */
-async function squash(start, message, subject) {
+async function squash(start, message) {
+	const subject = subjectOf(message);
+
 	// One command, so that a repeat resets a squash commit that was made but not saved.
 	// The commit runs in the background under a trap, so that a stop of the call also stops it.
 	const output = await sh([
@@ -31,7 +34,7 @@ async function squash(start, message, subject) {
 
 	log(made === "none" ? `nothing to commit since ${short}` : `commit ${short} ${subject}`);
 
-	return short;
+	return { head: short, subject };
 }
 
 /** Writes the binary diff from `from` to `HEAD` to the file `path`, and returns `path`. */

@@ -294,7 +294,7 @@ async function otherDurableEntry(): Promise<string> {
 	const durable = join(harness, "node_modules", "@earendil-works", "pi-durable");
 	await cp(join(REPO, "src"), join(fake, "src"), { recursive: true });
 	await copyFile(join(REPO, "package.json"), join(fake, "package.json"));
-	await symlink(join(REPO, "workflows"), join(fake, "workflows"));
+	await symlink(join(REPO, "kit"), join(fake, "kit"));
 	await mkdir(durable, { recursive: true });
 	await copyFile(join(REPO, "node_modules/@vzlentin/harness/package.json"), join(harness, "package.json"));
 	await symlink(join(REPO, "node_modules/@vzlentin/harness/dist"), join(harness, "dist"));

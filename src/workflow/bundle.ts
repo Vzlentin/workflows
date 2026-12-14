@@ -19,8 +19,8 @@ import { mergeRoles, type Roles, readRoles, userTablePath } from "./roles.ts";
 export type Bundle = {
 	readonly scripts: Readonly<Record<string, string>>;
 	/**
-	 * The files of `workflows/lib/` in name order, wrapped in a function that returns the names that
-	 * `workflows/script.d.ts` declares, which the prelude gives every script after the script calls. The other names of
+	 * The files of `kit/lib/` in name order, wrapped in a function that returns the names that
+	 * `kit/script.d.ts` declares, which the prelude gives every script after the script calls. The other names of
 	 * the lib files are not globals of a script.
 	 */
 	readonly lib: string;
@@ -42,7 +42,7 @@ export type Writable<T> = { -readonly [K in keyof T]: T[K] };
 export type RunBundle = Bundle & { readonly main: string };
 
 /** The script side of the package, in the same shape as a project's `.workflows/`. */
-const PACKAGE = fileURLToPath(new URL("../../workflows/", import.meta.url));
+const PACKAGE = fileURLToPath(new URL("../../kit/", import.meta.url));
 
 /** `<base>/<folder>/*<extension>` by name; a missing folder has none. */
 export async function readFolder(base: string, folder: string, extension: string): Promise<Record<string, string>> {
@@ -173,7 +173,7 @@ export async function readAgents(project: string | undefined): Promise<Roles> {
 	return mergeRoles(await Promise.all(tables.map(readRoles)));
 }
 
-/** A global that `workflows/script.d.ts` declares. */
+/** A global that `kit/script.d.ts` declares. */
 const DECLARED = /^declare (?:const|function) (\w+)/gm;
 
 /** A name that a lib file declares at its top level. */

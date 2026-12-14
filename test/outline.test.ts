@@ -178,7 +178,7 @@ return args.word`,
 
 	it("gives each package script its outline, which check passes", async () => {
 		for (const [name, outline] of Object.entries(OUTLINES)) {
-			const source = await readFile(new URL(`../workflows/scripts/${name}.js`, import.meta.url), "utf8");
+			const source = await readFile(new URL(`../kit/scripts/${name}.js`, import.meta.url), "utf8");
 			expect((await readDeclared(source, name)).outline, name).toEqual(outline);
 			const checked = await workflows(["check", name], { cwd: root });
 			expect([checked.code, checked.stdout], name).toEqual([0, [`ok ${name}`]]);

@@ -26,7 +26,7 @@ export const PLACEMENT_OPTIONS: Readonly<Record<Placement, readonly PlacementOpt
 	worktree: ["repo", "base", "branch"],
 };
 
-/** `meta` as a script writes it: the `Meta` of `workflows/script.d.ts`. */
+/** `meta` as a script writes it: the `Meta` of `kit/script.d.ts`. */
 type Literal = {
 	readonly description?: string;
 	readonly args?: Readonly<Record<string, ArgSpec>>;

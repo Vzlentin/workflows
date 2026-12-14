@@ -33,7 +33,7 @@ export const SWEEP_MARKER = "sweeping";
 /** What a run needs from the command line before it starts. */
 export type Run = { readonly id: string; readonly directory: string; readonly cwd: string };
 
-/** The first non-empty line of `item`, without leading #, as `subjectOf` of `workflows/lib/text.js`, which the engine cannot import. */
+/** The first non-empty line of `item`, without leading #, as `subjectOf` of `kit/lib/text.js`, which the engine cannot import. */
 export function subject(item: string): string {
 	const line = item.split("\n").find((candidate) => candidate.trim() !== "") ?? "";
 

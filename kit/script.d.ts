@@ -330,26 +330,13 @@ declare function noteLines(notes: { readonly text: Promise<string> }): Promise<s
 declare function commitAll(message: string): Promise<void>;
 
 /**
- * Squashes the commits since `start` into one commit with `message`, logs `commit <short> <subject>` and returns the
- * short head. When nothing changed since `start`, it makes no commit, logs `nothing to commit since <short>` and returns
- * the short head. Safe to repeat: it is one command, so a repeat resets a squash commit that was made but not saved. The
- * shell runs the commit in the background and kills it on `TERM`, so a stop of the run also stops the commit.
+ * Squashes the commits since `start` into one commit with `message`, logs `commit <short> <subject>` and returns
+ * `{ head, subject }`, the short head and the subject of `message`. When nothing changed since `start`, it makes no
+ * commit, logs `nothing to commit since <short>` and returns the short head with that subject. Safe to repeat: it is
+ * one command, so a repeat resets a squash commit that was made but not saved. The shell runs the commit in the
+ * background and kills it on `TERM`, so a stop of the run also stops the commit.
  */
-declare function squash(start: string, message: string, subject: string): Promise<string>;
-
-/**
- * Writes the commit message of the change from `start` to `HEAD` in one turn of an `implementer` session with `low`
- * thinking, with the judge's `findings` lines when there are some, and squashes the change into one commit with it.
- * Returns the short head,
- * the commit subject, and `warnings`, the lines that it logged for a script's report. When the turn fails or gives an
- * empty subject, the message is the subject of `item`. A failed turn logs `commit message failed on <subject>: <error>,
- * so the message is the subject of the item`, and that line is the one warning; else `warnings` is empty.
- */
-declare function commitChange(
-	item: string,
-	start: string,
-	findings?: readonly string[],
-): Promise<{ head: string; subject: string; warnings: string[] }>;
+declare function squash(start: string, message: string): Promise<{ head: string; subject: string }>;
 
 /** The judge fields of `judgeCommit`: the status of the judge and its score. A failed judge fails the caller. */
 type JudgeFields = {
@@ -361,8 +348,8 @@ type JudgeFields = {
 };
 
 /**
- * The child run `judge` on the squashed commit from `start`. Returns `head` and `subject` of `committed` with the judge
- * fields.
+ * The child run `judge` on the squashed commit from `start`. Returns `head` and `subject` of `committed`, the short head
+ * and the subject of the squashed commit, with the judge fields.
  */
 declare function judgeCommit(
 	item: string,
@@ -394,7 +381,7 @@ declare function deletedTests(
 
 /**
  * The changed selector paths of the germline tripwire that the work item `text` does not allow, each with the selector
- * pattern that it matches: the files under `tools/oxlint/`, `.github/`, `workflows/prompts/` and `tools/tear/`, the root
+ * pattern that it matches: the files under `tools/oxlint/`, `.github/`, `kit/prompts/` and `tools/tear/`, the root
  * files `vite.config.ts`, `AGENTS.md` and `tear.pins.json`, and the `*.tear.ts` and `*.system.ts` files of any folder.
  * A word of `text` allows a path when it is the path, the pattern, or for a folder pattern a folder at or under its
  * root. A path that matches more than one selector must be allowed for each of them, and its pattern is the first

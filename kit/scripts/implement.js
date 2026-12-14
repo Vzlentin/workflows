@@ -4,8 +4,9 @@
 // the plan, and `findings`, the review findings that this round fixes. The prompt gives the item, the research, the plan
 // and the findings, each that is not empty, and no item when it is the plan text. The report subject is the subject of `item`, else of the plan. The commit
 // message is `message`; else, with `item`, the subject and body that the implementer writes, with a subject from `item`
-// when its subject is not a Conventional Commit; else the subject of the plan. Every Git step is safe to repeat: a resume runs a step again when its result
-// was not saved.
+// when its subject is not a Conventional Commit; else the subject of the plan. An implemented result gives that
+// `message`, so that a caller can squash the change with it. Every Git step is safe to repeat: a resume runs a step
+// again when its result was not saved.
 export const meta = {
 	description: "Implement a plan in the current directory, and commit the change.",
 	args: {
@@ -83,8 +84,10 @@ if (args.message !== undefined || args.item === undefined) {
 	message = args.message ?? subject
 } else {
 	const answer = await implementer.noted(round, prompt, rule, {
-		subject: "the commit subject of your change: one line, a Conventional Commit, for example `fix(parser): reject an empty name`.",
-		body: "what your change fixed and why, in a few short lines.",
+		subject:
+			"the commit subject of the whole change of the work item, not only of this round: one line, a Conventional " +
+			"Commit, for example `fix(parser): reject an empty name`.",
+		body: "what the whole change of the work item does and why, in a few short lines.",
 	})
 
 	reply = answer.text
@@ -103,4 +106,4 @@ log(await diffStat(before))
 
 const head = await sh(["git", "rev-parse", "--short", "HEAD"])
 
-return { status: "implemented", head, reply, memory: lines, report: [`implemented ${subject}, ${head}`] }
+return { status: "implemented", head, message, reply, memory: lines, report: [`implemented ${subject}, ${head}`] }

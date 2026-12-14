@@ -368,7 +368,6 @@ export type Kind =
 	| "research"
 	| "review"
 	| "judge"
-	| "commit"
 	| "split"
 	| "rundown"
 	| "script"
@@ -395,7 +394,6 @@ const KINDS: readonly (readonly [string, Kind])[] = [
 	["Implement this plan", "implement"],
 	["Perform a deep code quality audit", "review"],
 	["You are deciding whether to merge", "judge"],
-	["Write the commit message", "commit"],
 	["Split this goal into parts.", "split"],
 	["Give a rundown of the failed part", "rundown"],
 	["Script", "script"],
@@ -425,9 +423,9 @@ export type Script = {
 	readonly verdicts?: readonly ("SHIP" | "FIX" | "ESCALATE")[];
 	/** The judge's `respond` answer, or a text reply without `respond`; a list gives one for each judge call. */
 	readonly judge?: Verdict | string | readonly (Verdict | string)[];
-	/** The `respond` answer of the commit message turn; a list gives one for each commit call. */
+	/** The commit subject and body of each implement turn with no findings; a list gives one for each such turn. */
 	readonly commit?: Commit | readonly Commit[];
-	/** The commit subject and body of each implement turn; a list gives one for each implement turn. */
+	/** The commit subject and body of each implement turn that fixes findings; a list gives one for each such turn. */
 	readonly fixes?: Commit | readonly Commit[];
 	/** The judge fails question 1 when the commit at HEAD of its directory has no message body. */
 	readonly needsBody?: boolean;
@@ -481,7 +479,7 @@ export const COMMIT: Commit = {
 	body: "The README said wrold. It now says world.",
 };
 
-/** The commit subject and body that an implement turn writes by default. */
+/** The commit subject and body that an implement turn that fixes findings writes by default. */
 export const FIX_COMMIT: Commit = {
 	subject: "fix(readme): apply the review findings",
 	body: "The round fixed what the review found.",
@@ -581,7 +579,7 @@ export class FakeModel {
 			if (kind === "plan") return this.#plan(this.count(kind));
 
 			if (kind === "implement") {
-				return implemented(this.count(kind), "I fixed the typo in README.md.", this.#script);
+				return implemented(this.count(kind), "I fixed the typo in README.md.", this.#script.note, this.#message());
 			}
 
 			return fauxAssistantMessage("I fixed the typo in README.md.");
@@ -641,7 +639,8 @@ export class FakeModel {
 			case "implement": {
 				const edit = this.#script.edits?.[nth - 1];
 
-				if (edit === undefined) return implemented(nth, "I found nothing to change.", this.#script);
+				if (edit === undefined)
+					return implemented(nth, "I found nothing to change.", this.#script.note, this.#message());
 
 				const path = this.#script.editPath ?? "README.md";
 
@@ -658,8 +657,6 @@ export class FakeModel {
 				return this.#review();
 			case "judge":
 				return this.#judge(sections.cwd);
-			case "commit":
-				return this.#commit();
 			case "split":
 				return respond({
 					subject: this.#script.subject ?? "docs: readme",
@@ -757,10 +754,18 @@ export class FakeModel {
 		return fauxAssistantMessage([fauxText(`Review ${nth}: the change is small.`), verdict], { stopReason: "toolUse" });
 	}
 
-	#commit(): AssistantMessage {
-		const { commit: scripted = COMMIT } = this.#script;
+	/**
+	 * The commit subject and body of the current implement turn: from `fixes` when its prompt has findings, else from
+	 * `commit`, counted among the implement turns of the same kind.
+	 */
+	#message(): Commit {
+		const turns = this.calls.filter((call) => call.kind === "implement");
+		const fixing = hasFindings(turns.at(-1)?.prompt ?? "");
+		const nth = turns.filter((call) => hasFindings(call.prompt) === fixing).length;
+		const fallback = fixing ? FIX_COMMIT : COMMIT;
+		const scripted = (fixing ? this.#script.fixes : this.#script.commit) ?? fallback;
 
-		return respond(Array.isArray(scripted) ? (scripted[this.count("commit") - 1] ?? COMMIT) : scripted);
+		return "subject" in scripted ? scripted : (scripted[nth - 1] ?? fallback);
 	}
 }
 
@@ -790,16 +795,21 @@ function respond(answer: ToolCall["arguments"][string]): AssistantMessage {
 	return fauxAssistantMessage(fauxToolCall("respond", { answer }), { stopReason: "toolUse" });
 }
 
-/** The `respond` answer of the nth implement turn, with its notes. */
+/** Whether an implement prompt fixes findings: it has a `## findings` section. */
+function hasFindings(prompt: string): boolean {
+	return /^## findings$/m.test(prompt);
+}
+
+/** The `respond` answer of the nth implement turn, with its notes and its commit subject and body. */
 function implemented(
 	nth: number,
 	reply: string,
-	{ note, fixes = FIX_COMMIT }: Pick<Script, "note" | "fixes">,
+	note: string | undefined,
+	{ subject, body }: Commit,
 ): AssistantMessage {
 	const notes = [`Implement ${nth}: README.md had wrold.`, ...(note === undefined ? [] : [note])];
-	const fix = Array.isArray(fixes) ? (fixes[nth - 1] ?? FIX_COMMIT) : fixes;
 
-	return respond({ text: reply, notes, subject: fix.subject, body: fix.body });
+	return respond({ text: reply, notes, subject, body });
 }
 
 export type Outcome = {

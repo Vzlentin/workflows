@@ -1,4 +1,4 @@
-// Properties of the pure helpers of workflows/lib/tests.js: jsTokens, testNames and importSpecifiers.
+// Properties of the pure helpers of kit/lib/tests.js: jsTokens, testNames and importSpecifiers.
 import { readFileSync } from "node:fs";
 import { type Gen, gen, property } from "@anomaly/tear/pbt";
 import { describe, expect } from "vite-plus/test";
@@ -23,7 +23,7 @@ interface Snippet {
 	readonly expected: readonly string[];
 }
 
-const LIB_SOURCE = readFileSync(new URL("../workflows/lib/tests.js", import.meta.url), "utf8");
+const LIB_SOURCE = readFileSync(new URL("../kit/lib/tests.js", import.meta.url), "utf8");
 
 // SAFETY: tests.js defines these three functions with the types of `Lib`; a lib file has no exports to import.
 // oxlint-disable-next-line typescript/no-implied-eval -- it evaluates the lib file, as the script prelude does.

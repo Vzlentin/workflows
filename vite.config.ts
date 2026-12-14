@@ -24,8 +24,8 @@ export default defineConfig({
 		// manifest. Markdown keeps its own layout, which Oxfmt would rewrite in `docs/spec.md`, the prompts and `SKILL.md`.
 		ignorePatterns: [
 			"tools/oxlint/rules/anti-slop/**",
-			"workflows/scripts/**",
-			"workflows/script.d.ts",
+			"kit/scripts/**",
+			"kit/script.d.ts",
 			".release-please-manifest.json",
 			"**/*.md",
 			"test/fixtures/contract-schemas.json",
@@ -83,7 +83,7 @@ export default defineConfig({
 		overrides: [
 			{
 				// A lib file only declares helpers. The scripts call them, after the run puts the lib in front of each script.
-				files: ["workflows/lib/*.js"],
+				files: ["kit/lib/*.js"],
 				rules: { "no-unused-vars": "off" },
 			},
 			{
