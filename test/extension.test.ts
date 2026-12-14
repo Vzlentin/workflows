@@ -1417,7 +1417,7 @@ describe("the Pi package", () => {
 		]).toEqual([
 			"@vzlentin/pi-workflows",
 			undefined,
-			{ "@vzlentin/workflows": root.version, "@vzlentin/pi-agents": "^0.8.1" },
+			{ "@vzlentin/workflows": root.version, "@vzlentin/pi-agents": "^0.8.3" },
 			["./index.ts", "../pi-agents/index.ts", "./node_modules/@vzlentin/pi-agents/index.ts"],
 			["./skills", "../pi-agents/skills", "./node_modules/@vzlentin/pi-agents/skills"],
 			["pi-package"],

@@ -15,7 +15,7 @@
 		"access": "public"
 	},
 	"dependencies": {
-		"@vzlentin/pi-agents": "^0.8.1",
+		"@vzlentin/pi-agents": "^0.8.3",
 		"@vzlentin/workflows": "0.8.3"
 	},
 	"peerDependencies": {
